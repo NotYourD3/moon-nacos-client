@@ -2,6 +2,7 @@
 
 [![MoonBit](https://img.shields.io/badge/MoonBit-0.10.18-6f4cff)](https://www.moonbitlang.com/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![MoonBit CI](https://github.com/NotYourD3/moon-nacos-client/actions/workflows/check.yml/badge.svg)](https://github.com/NotYourD3/moon-nacos-client/actions/workflows/check.yml)
 
 A **MoonBit client SDK for [Nacos](https://nacos.io)** — lets a MoonBit service use an
 existing Nacos deployment as its dynamic configuration centre. It speaks the official
