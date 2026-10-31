@@ -2,6 +2,8 @@
 package "NotYourD3/moon-nacos-client/types"
 
 // Values
+pub let default_group : String
+
 pub let default_http_port : Int32
 
 pub let grpc_port_offset : Int32
@@ -26,6 +28,24 @@ pub(all) enum AuthKind {
   NoAuth
   UsernamePassword(String, String)
 }
+
+pub(all) struct ConfigKey {
+  data_id : String
+  group : String
+  tenant : String
+}
+pub fn ConfigKey::equals(Self, Self) -> Bool
+pub fn ConfigKey::new(String) -> Self
+pub fn ConfigKey::to_string(Self) -> String
+pub fn ConfigKey::with_group(Self, String) -> Self
+pub fn ConfigKey::with_tenant(Self, String) -> Self
+
+pub(all) struct ConfigValue {
+  content : String
+  md5 : String
+  content_type : String
+}
+pub fn ConfigValue::to_string(Self) -> String
 
 pub(all) struct NacosOptions {
   servers : Array[ServerAddr]

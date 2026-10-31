@@ -7,13 +7,29 @@ import {
 }
 
 // Values
+pub fn config_batch_listen_body(String, Bool, Array[ConfigListenItem]) -> String
+
+pub fn config_publish_body(String, @types.ConfigKey, String, String?) -> String
+
+pub fn config_query_body(String, @types.ConfigKey, String, String) -> String
+
+pub fn config_remove_body(String, @types.ConfigKey, String) -> String
+
 pub fn connection_setup_body(String, String, String, Map[String, String], Map[String, Bool]?) -> String
+
+pub fn is_config_change_notify(String) -> Bool
 
 pub fn json_bool_map(Map[String, Bool]) -> String
 
 pub fn json_escape(String) -> String
 
 pub fn json_string_map(Map[String, String]) -> String
+
+pub fn parse_changed_configs(String) -> Array[@types.ConfigKey] raise @types.NacosError
+
+pub fn parse_config_change_notify(String) -> @types.ConfigKey? raise @types.NacosError
+
+pub fn parse_config_query_response(ResponseMeta, String) -> @types.ConfigValue? raise @types.NacosError
 
 pub fn parse_response_meta(String) -> ResponseMeta raise @types.NacosError
 
@@ -32,6 +48,11 @@ pub(all) struct AnyBody {
 }
 pub fn AnyBody::decode(Bytes) -> Self raise @proto.PbError
 pub fn AnyBody::encode(Self) -> Bytes
+
+pub(all) struct ConfigListenItem {
+  key : @types.ConfigKey
+  md5 : String
+}
 
 pub(all) struct Metadata {
   type_ : String
