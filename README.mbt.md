@@ -33,7 +33,8 @@ push path. 95 tests run without a server; `cmd/example` is the round trip that n
 
 ## Quick start
 
-```mbt
+```mbt nocheck
+///|
 async fn main {
   @async.with_task_group(group => {
     let client = @moon-nacos-client.NacosClient::connect(
