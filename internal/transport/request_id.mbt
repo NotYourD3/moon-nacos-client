@@ -29,3 +29,17 @@ pub fn RequestIdGen::next(self : RequestIdGen) -> Int64 {
 pub fn RequestIdGen::issued(self : RequestIdGen) -> Int64 {
   self.counter.val
 }
+
+///|
+/// Process-wide generator used by the connection layer.
+///
+/// Nacos carries `requestId` as a **string** in the JSON body (not in the
+/// envelope), and only needs it unique per connection. A monotonically
+/// increasing number rendered as text satisfies that and, unlike the Java
+/// client's UUIDs, stays readable in logs.
+let shared_request_ids : RequestIdGen = RequestIdGen::new()
+
+///|
+pub fn next_request_id() -> String {
+  shared_request_ids.next().to_string()
+}
