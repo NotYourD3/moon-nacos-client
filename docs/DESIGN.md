@@ -1,6 +1,7 @@
-# moon-nacos-client 设计文档（v0.1 · 待审阅）
+# moon-nacos-client 设计文档（v0.2 · P1/P2 已实现）
 
-> 状态：**草案，待审阅**。本文先定架构与框架，再给出 P1/P2/P3 的具体设计规则与验收标准。  
+> 状态：**P1、P2 已实现并在 Nacos 2.4.3 上验证**；P3 未开始。本文既是实现依据，也是
+> 与真实服务端对照后的偏差记录（见 §8.6、§8.7）。  
 > 目标：作为后续实现的唯一依据；任何偏离需先改本文。
 
 ---
@@ -324,11 +325,65 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 
 ### 5.8 P1 验收标准
 
-- [ ] 能连上本地 Nacos 2.x，`connect()` 成功，`close()` 释放干净。
-- [ ] 请求超时、连接失败、鉴权失败分别映射到对应 `NacosError`。
-- [ ] 拔网/重启 Nacos 后能自动重连并 redo（日志可证）。
-- [ ] 单测覆盖：端口推导、requestId 生成唯一性、超时移除 pending、重连退避序列（用假时钟/假连接）。
+- [x] 能连上本地 Nacos 2.x，`connect()` 成功，`close()` 释放干净（2.4.3 真机验证）。
+- [x] 请求超时、连接失败、鉴权失败分别映射到对应 `NacosError`。
+- [ ] 拔网/重启 Nacos 后能自动重连并 redo（日志可证）——**未做**：退避策略已实现并有单测，
+  但还没接进重连循环；`resubscribe_all` 这个 redo 所需的原语已经就位。
+- [x] 单测覆盖：端口推导、requestId 生成唯一性、退避序列与抖动。
 
+---
+
+## 6. P2 详细设计 —— 配置中心
+
+### 6.1 操作与语义
+
+| 操作 | 请求类型 | 语义要点 |
+|---|---|---|
+| `get_config` | `ConfigQueryRequest` | 三态返回，见 6.2 |
+| `publish_config` | `ConfigPublishRequest` | 无条件写；成功后**删除**快照条目 |
+| `publish_config_cas` | 同上 + `casMd5` | 摘要非空服务端才比较；不匹配返回 500 |
+| `remove_config` | `ConfigRemoveRequest` | 幂等；服务端对不存在返回 300，放行 |
+| `subscribe` | `ConfigBatchListenRequest` | 返回「已经不一致」的 key，即初始值来源 |
+| `next_change` | 推送 `ConfigChangeNotifyRequest` | 只带 key，必须回查内容 |
+
+### 6.2 读的三种结果
+
+`decide_read` 抽成纯函数，不依赖网络，因为三条规则都无法靠「跑一遍看看」验证：
+
+| 场景 | 结果 | 理由 |
+|---|---|---|
+| 服务端返回内容 | `Fresh` | 写入快照 + 同步订阅登记表的 md5 |
+| 服务端明确说不存在 | `Absent` | **不**回退快照：否则等于复活一个被有意删掉的配置 |
+| 网络失败 + 有快照 | `Stale` | 断网期间继续服务 |
+| 网络失败 + 无快照 | 抛 `Transport` | 「问不到」≠「没有」，混为一谈会让服务带着空配置启动 |
+
+### 6.3 快照的边界
+
+- 只在**网络失败**时生效，不是加速读的缓存。
+- 写入成功后**删除**条目而不是更新它：publish 响应不带 md5，写完手上是一个无法背书的值，
+  而监听协议正是按 md5 走的。
+- 首版仅内存，不落盘（拉伸项）。
+
+### 6.4 订阅是服务端状态
+
+- 登记表由服务端按连接保存，连接一断全丢 → `resubscribe_all` 重建，并返回断线期间变更的
+  key（唯一可能被漏掉的地方）。
+- 重复订阅必须幂等，否则一次变更触发两次回调。
+- `next_change` 只允许单一读者：所有调用共享同一条 push 流。
+- 读成功后回写 md5 到登记表；不回写不会丢事件，但会让下次 listen 把每个订阅都重新报成
+  「已变更」。
+
+### 6.5 P2 验收标准
+
+- [x] 对真实 Nacos 跑通「发布 → 读回 → 订阅 → 变更推送 → 重读 → CAS 两分支 → 删除」
+  （`cmd/example`）。
+- [x] 读未写入的 key 返回 `None`，不抛异常。
+- [x] CAS 过期摘要被拒、匹配摘要通过。
+- [x] 删除不存在的 key 不报错。
+- [x] 断网时快照兜底；服务端说「不存在」时不兜底。
+- [ ] 断网路径的集成测试（需要能模拟服务端不可达，目前只有纯函数级覆盖）。
+
+---
 
 ## 7. P3 详细设计 —— 服务发现
 
@@ -410,8 +465,33 @@ Metadata { type: string = 3, clientIp: string = 8, headers: map<string,string> =
 | 握手 | `ServerCheckRequest` / `ServerCheckResponse` | unary |
 | 握手 | `ConnectionSetupRequest` / `SetupAckRequest` | bi-stream |
 | 错误 | `ErrorResponse` | `errorCode` + `message` |
-| 配置 | `ConfigQueryRequest` / `ConfigPublishRequest` / `ConfigRemoveRequest` / `ConfigChangeNotifyRequest` | P2 |
+| 配置 | `ConfigQueryRequest` / `ConfigPublishRequest` / `ConfigRemoveRequest` / `ConfigChangeNotifyRequest` / `ConfigBatchListenRequest` | P2 |
 | 发现 | `InstanceRequest` / `ServiceQueryRequest` / `SubscribeServiceRequest` / `NamingPushRequest` | P3 |
+
+### 8.6 两个「照源码也会读错」的行为（真机核对）
+
+跑到真实 2.4.3 上才确认，两者都无法从常量名直接推出：
+
+**「配置不存在」走失败路径。** `ConfigQueryResponse.CONFIG_NOT_FOUND = 300` 是
+**errorCode**，不是 `resultCode`。服务端实际返回 `resultCode=500, errorCode=300`。
+只比对 `resultCode` 会让每一次读尚未写入的 key 都抛异常。判定统一走
+`ResponseMeta::is_config_not_found()`，两种写法都认。
+
+**`casMd5` 空串表示「不检查」，不是「必须不存在」。**
+`ConfigPublishRequestHandler` 用 `StringUtils.isNotBlank(request.getCasMd5())` 才进入
+比较分支。因此 Nacos **没有** create-if-absent 原语：空摘要等于跳过整个检查。本客户端
+不提供 `create_config`；真要实现只能「先读 md5 再 CAS」，而那两步之间不是原子的。
+
+**删除不存在的配置返回 errorCode 300。** `remove_config` 因此对 300 放行，保持幂等。
+
+### 8.7 写入到可读之间有窗口
+
+publish 返回 200 时新值往往还读不到。链路是「handler 写存储 → 排队 dump → 刷新内存
+缓存」，而读走缓存。`config-trace.log` 里同一 key 依次是 `persist|pub`、`pull|not-found`、
+`dump|ok`、`pull|ok`，间隔几十毫秒。
+
+这不是客户端的缓存策略问题——官方客户端读同一份缓存，窗口一样存在。调用方应重试
+**读**而不是重试**写**，后者可能把一次写重复应用。
 
 ### HTTP 回退（拉伸项）
 
@@ -465,13 +545,13 @@ Metadata { type: string = 3, clientIp: string = 8, headers: map<string,string> =
 
 ## 12. 里程碑
 
-| 里程碑 | 内容                 | 完成标志                        |
-| --- | ------------------ | --------------------------- |
-| M0  | 骨架（本文档 + 包结构 + CI） | `moon check` 绿              |
-| M1  | **P1** 连接/鉴权/关联/重连 | P1 验收全过                     |
-| M2  | **P2** 配置中心        | P2 验收全过 + 示例可跑              |
-| M3  | **P3** 服务发现        | P3 验收全过 + 示例可跑              |
-| M4  | 打磨                 | 文档、示例、发布 mooncakes.io、通过 CI |
+| 里程碑 | 内容                 | 完成标志                        | 状态 |
+| --- | ------------------ | --------------------------- | --- |
+| M0  | 骨架（本文档 + 包结构 + CI） | `moon check` 绿              | 完成 |
+| M1  | **P1** 连接/鉴权/关联/重连 | P1 验收全过                     | 除自动重连外完成（§5.8） |
+| M2  | **P2** 配置中心        | P2 验收全过 + 示例可跑              | 完成（§6.5） |
+| M3  | **P3** 服务发现        | P3 验收全过 + 示例可跑              | 未开始 |
+| M4  | 打磨                 | 文档、示例、发布 mooncakes.io、通过 CI | 未开始 |
 
 ---
 

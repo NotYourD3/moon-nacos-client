@@ -30,7 +30,7 @@ keywords = [
 
 preferred_target = "native"
 
-description = "A MoonBit client SDK for Nacos 2.x: dynamic configuration and service discovery over gRPC long connections."
+description = "A MoonBit client SDK for Nacos 2.x: dynamic configuration over gRPC long connections."
 
 import {
   "moonbitstack/moonrpc@0.21.2",
