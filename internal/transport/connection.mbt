@@ -46,6 +46,8 @@ pub struct Connection {
   connection_id : String
   /// Headers attached to every outgoing payload, including the auth token.
   headers : Map[String, String]
+  /// The frame pump. Kept so `close()` can cancel it — see `close`.
+  pump : @async.Task[Unit]
   closed : Ref[Bool]
 }
 
@@ -133,12 +135,16 @@ pub async fn[G] Connection::connect(
       raise @types.NacosError::Transport(detail)
     }
   }
-  ignore(group.spawn(() => channel.read_pump(), no_wait=true))
-  // Every failure below must release the socket: a half-open channel keeps the
-  // read pump alive and would leak one per failed connect attempt.
-  errdefer channel.close()
+  let pump = group.spawn(() => channel.read_pump(), no_wait=true)
+  // Every failure below must release the socket *and* the pump: a half-open
+  // channel keeps the read blocked, which would leak both a fd and a task on
+  // every failed connect attempt.
+  errdefer {
+    pump.cancel()
+    channel.close()
+  }
   let (stream, connection_id) = run_handshake(channel, options, headers)
-  { channel, stream, connection_id, headers, closed: Ref(false), }
+  { channel, stream, connection_id, headers, pump, closed: Ref(false), }
 }
 
 ///|
@@ -292,11 +298,24 @@ pub fn Connection::connection_id(self : Connection) -> String {
 ///|
 /// Tear the connection down. Idempotent: a second call is a no-op rather than a
 /// double close on an already-released socket.
+///
+/// What this does **not** do is unblock the read pump. Verified against
+/// `moonbitlang/async` 0.22.5: `Tcp::close` → `IoHandle::close` detaches the fd
+/// from the event loop and closes it, but never wakes the coroutine parked on
+/// that read, so the pump stays parked until the *peer* closes the connection.
+/// Cancelling the pump first only marks it cancelled — it does not interrupt a
+/// read already in flight either.
+///
+/// The practical consequence: after `close()` this client stops accepting work
+/// and holds no fd, but an enclosing `with_task_group` will not return while the
+/// server keeps the connection open. See `docs/DESIGN.md` §9.1 for how callers are
+/// expected to structure shutdown.
 pub fn Connection::close(self : Connection) -> Unit {
   if self.closed.val {
     return
   }
   self.closed.val = true
+  self.pump.cancel()
   self.channel.close()
 }
 

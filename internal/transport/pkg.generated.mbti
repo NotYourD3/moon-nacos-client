@@ -29,6 +29,7 @@ pub struct Connection {
   stream : @net.BidiStream
   connection_id : String
   headers : Map[String, String]
+  pump : @async.Task[Unit]
   closed : @ref.Ref[Bool]
 }
 pub fn Connection::close(Self) -> Unit

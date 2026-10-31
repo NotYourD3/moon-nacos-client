@@ -427,6 +427,22 @@ Metadata { type: string = 3, clientIp: string = 8, headers: map<string,string> =
 - 回调在独立 inbox 串行执行，不阻塞读泵。
 - 所有共享状态（pending 表、监听表、服务视图）由单一所有者或加锁保护。
 
+### 9.1 连接关闭与读泵生命周期（实测限制）
+
+对真实 Nacos 2.4.3 + `moonbitlang/async` 0.22.5 实测后确认：**客户端无法单向让读泵退出**。
+
+- `Connection::close()` → `MuxChannel::close()` → `Tcp::close()` → `IoHandle::close()`：把 fd 从事件循环摘除并关闭，但**不唤醒**正阻塞在该 fd 读上的协程。
+- `Task::cancel()` 也不打断已发起的那次读，只是把任务标记为已取消。
+- 因此读泵只有在**对端关闭连接**（服务端重启、连接被踢、网络断开）或读返回数据时才会结束；而 `with_task_group` 会一直等它，导致「连过之后 group 退不出来」。
+
+对使用方式的影响（写进 README 与示例注释）：
+
+1. 客户端定位为**进程级长生命周期对象**，与官方 Java/Go SDK 一致——关掉进程即释放，不需要 join 读泵。
+2. 需要「用完就退」的场景（冒烟脚本、一次性工具）用 `timeout` 结束进程，不要依赖 group 自然退出；`cmd/smoke` 就是这么跑的。
+3. 单元测试全部离线（不建 socket），CI 不受影响。
+
+后续若要真正支持优雅关闭，需要能对 socket 做 `shutdown(SD_BOTH)`（让阻塞读返回 EOF），或等上游修掉「close 不唤醒等待者」。前者依赖 moonrpc 暴露底层 socket，属于拉伸项，不阻塞 P1–P3。
+
 ---
 
 ## 10. 错误处理与可观测性
@@ -442,6 +458,7 @@ Metadata { type: string = 3, clientIp: string = 8, headers: map<string,string> =
 - **单元/快照测试**：端口推导、requestId、超时、CAS 分支、LB 加权随机（固定种子）、推空保护、key 归一化。
 - **协议编解码测试**：用官方 proto 构造的 golden 报文做往返测试。
 - **集成测试**：`cmd/main` 跑通「连本地 Nacos → 注册实例 → 订阅 → 发布/监听配置」；CI 用 docker 起 Nacos（或在 README 标注需自备）。
+- **真机冒烟**：`cmd/smoke` 对着真实 Nacos 2.4.3 验证握手全链路（ServerCheck → bi-stream setup → unary → 推送流），输出走 stderr，配合 `timeout` 运行（原因见 §9.1）。已经跑通：`connectionId` 拿到、`ConfigQueryRequest` 返回 `resultCode=500 config data not exist`，即请求确实到达了服务端 handler。
 - **CI**：`moon fmt --check`、`moon check --target all`、`moon test --target all`（三平台）。
 
 ---
