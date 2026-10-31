@@ -1,1 +1,16 @@
+// The public surface: `NacosClient` and its config client.
+//
+// Everything below this package is an implementation detail — the envelope, the
+// handshake, the listen registry. A caller should be able to hold a client, read
+// a config and shut down without knowing that Nacos multiplexes over one gRPC
+// connection or that pushes ride a separate stream.
 
+import {
+  "NotYourD3/moon-nacos-client/types",
+  "NotYourD3/moon-nacos-client/internal/auth",
+  "NotYourD3/moon-nacos-client/internal/config",
+  "NotYourD3/moon-nacos-client/internal/transport",
+  "moonbitlang/async",
+}
+
+supported_targets = "native"

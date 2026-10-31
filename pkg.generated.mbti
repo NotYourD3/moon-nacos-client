@@ -1,12 +1,49 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "NotYourD3/moon-nacos-client"
 
+import {
+  "NotYourD3/moon-nacos-client/internal/config",
+  "NotYourD3/moon-nacos-client/internal/transport",
+  "NotYourD3/moon-nacos-client/types",
+  "moonbitlang/async",
+}
+
 // Values
 
 // Errors
 
 // Types and methods
+pub struct ConfigClient {
+  inner : @config.ConfigService
+}
+pub async fn ConfigClient::create_config(Self, @types.ConfigKey, String) -> Bool raise @types.NacosError
+pub async fn ConfigClient::get_config(Self, @types.ConfigKey) -> @types.ConfigValue? raise @types.NacosError
+pub async fn ConfigClient::next_change(Self, Int32) -> @types.ConfigKey? raise @types.NacosError
+pub async fn ConfigClient::publish_config(Self, @types.ConfigKey, String) -> Bool raise @types.NacosError
+pub async fn ConfigClient::publish_config_cas(Self, @types.ConfigKey, String, String) -> Bool raise @types.NacosError
+pub async fn ConfigClient::remove_config(Self, @types.ConfigKey) -> Bool raise @types.NacosError
+pub async fn ConfigClient::resubscribe_all(Self) -> Array[@types.ConfigKey] raise @types.NacosError
+pub fn ConfigClient::snapshot_size(Self) -> Int32
+pub async fn ConfigClient::subscribe(Self, @types.ConfigKey) -> Array[@types.ConfigKey] raise @types.NacosError
+pub fn ConfigClient::subscription_count(Self) -> Int32
+pub async fn ConfigClient::unsubscribe(Self, @types.ConfigKey) -> Bool raise @types.NacosError
+
+pub struct NacosClient {
+  connection : @transport.Connection
+  config : @config.ConfigService
+  addr : @types.ServerAddr
+}
+pub fn NacosClient::close(Self) -> Unit
+pub fn NacosClient::config(Self) -> ConfigClient
+pub async fn[G] NacosClient::connect(@async.TaskGroup[G], server_addr~ : String, username? : String, password? : String, namespace_id? : String) -> Self raise @types.NacosError
+pub fn NacosClient::is_closed(Self) -> Bool
+pub fn NacosClient::server_addr(Self) -> String
 
 // Type aliases
+pub using @types {type ConfigKey}
+
+pub using @types {type ConfigValue}
+
+pub using @types {type NacosError}
 
 // Traits
