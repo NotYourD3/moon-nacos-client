@@ -2,8 +2,10 @@
 package "NotYourD3/moon-nacos-client/internal/config"
 
 import {
+  "NotYourD3/moon-nacos-client/internal/protocol",
   "NotYourD3/moon-nacos-client/internal/transport",
   "NotYourD3/moon-nacos-client/types",
+  "moonbitlang/core/ref",
 }
 
 // Values
@@ -11,6 +13,18 @@ import {
 // Errors
 
 // Types and methods
+pub struct ConfigListenRegistry {
+  entries : Array[ConfigSubscription]
+}
+pub fn ConfigListenRegistry::contains(Self, @types.ConfigKey) -> Bool
+pub fn ConfigListenRegistry::items(Self) -> Array[@protocol.ConfigListenItem]
+pub fn ConfigListenRegistry::md5_of(Self, @types.ConfigKey) -> String
+pub fn ConfigListenRegistry::new() -> Self
+pub fn ConfigListenRegistry::register(Self, @types.ConfigKey, String) -> ConfigSubscription
+pub fn ConfigListenRegistry::set_md5(Self, @types.ConfigKey, String) -> Unit
+pub fn ConfigListenRegistry::size(Self) -> Int32
+pub fn ConfigListenRegistry::unregister(Self, @types.ConfigKey) -> Bool
+
 pub(all) enum ConfigRead {
   Fresh(@types.ConfigValue)
   Absent
@@ -22,14 +36,20 @@ pub struct ConfigService {
   namespace_id : String
   request_timeout_ms : Int32
   snapshot : ConfigSnapshot
+  listeners : ConfigListenRegistry
 }
 pub async fn ConfigService::create_config(Self, @types.ConfigKey, String) -> Bool raise @types.NacosError
 pub async fn ConfigService::get_config(Self, @types.ConfigKey) -> @types.ConfigValue? raise @types.NacosError
 pub fn ConfigService::new(@transport.Connection, String, Int32) -> Self
+pub async fn ConfigService::next_change(Self, Int32) -> @types.ConfigKey? raise @types.NacosError
 pub async fn ConfigService::publish_config(Self, @types.ConfigKey, String, String?) -> Bool raise @types.NacosError
 pub async fn ConfigService::remove_config(Self, @types.ConfigKey) -> Bool raise @types.NacosError
+pub async fn ConfigService::resubscribe_all(Self) -> Array[@types.ConfigKey] raise @types.NacosError
 pub fn ConfigService::snapshot_get(Self, @types.ConfigKey) -> @types.ConfigValue?
 pub fn ConfigService::snapshot_size(Self) -> Int32
+pub async fn ConfigService::subscribe(Self, @types.ConfigKey) -> Array[@types.ConfigKey] raise @types.NacosError
+pub fn ConfigService::subscription_count(Self) -> Int32
+pub async fn ConfigService::unsubscribe(Self, @types.ConfigKey) -> Bool raise @types.NacosError
 
 pub struct ConfigSnapshot {
   entries : Array[SnapshotEntry]
@@ -39,6 +59,11 @@ pub fn ConfigSnapshot::new() -> Self
 pub fn ConfigSnapshot::put(Self, @types.ConfigKey, @types.ConfigValue) -> Unit
 pub fn ConfigSnapshot::remove(Self, @types.ConfigKey) -> Unit
 pub fn ConfigSnapshot::size(Self) -> Int32
+
+pub(all) struct ConfigSubscription {
+  key : @types.ConfigKey
+  last_md5 : @ref.Ref[String]
+}
 
 pub(all) struct SnapshotEntry {
   key : @types.ConfigKey

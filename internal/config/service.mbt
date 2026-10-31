@@ -22,12 +22,16 @@
 /// without leaving a task behind.
 pub struct ConfigService {
   connection : @transport.Connection
-  /// Applied to keys whose `tenant` is empty. Comes from the connection's
-  /// namespace_id, so a caller that configured one namespace_id once does not have to
-  /// repeat it on every key.
+  /// Applied to keys whose `tenant` is empty. Comes from the connection, so a
+  /// caller that configured its namespace once does not have to repeat it on
+  /// every key.
   namespace_id : String
   request_timeout_ms : Int32
   snapshot : ConfigSnapshot
+  /// Keys being watched. Lives here rather than beside the connection so a read
+  /// can keep the recorded md5 in step with what the server just told us — see
+  /// `ConfigListenRegistry::set_md5`.
+  listeners : ConfigListenRegistry
 }
 
 ///|
@@ -41,6 +45,7 @@ pub fn ConfigService::new(
     namespace_id,
     request_timeout_ms,
     snapshot: ConfigSnapshot::new(),
+    listeners: ConfigListenRegistry::new(),
   }
 }
 
@@ -139,6 +144,10 @@ pub async fn ConfigService::get_config(
   }
   match decide_read(fetched, self.snapshot.get(resolved)) {
     Fresh(value) => {
+      // Keep the listen registry's md5 in step with what the server just said.
+      // Skipping this does not lose changes, but it does make the next listen
+      // re-report every subscribed key as changed.
+      self.listeners.set_md5(resolved, value.md5)
       self.snapshot.put(resolved, value)
       Some(value)
     }
