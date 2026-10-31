@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "NotYourD3/moon-nacos-client/internal/auth"
+
+import {
+  "NotYourD3/moon-nacos-client/types",
+}
+
+// Values
+pub async fn login(String, String, String) -> LoginResult raise @types.NacosError
+
+pub fn login_form_body(String, String) -> String
+
+pub fn login_path() -> String
+
+pub fn parse_login_response(String) -> LoginResult raise @types.NacosError
+
+// Errors
+
+// Types and methods
+pub(all) struct LoginResult {
+  access_token : String
+  token_ttl_seconds : Int64
+  global_admin : Bool
+}
+
+// Type aliases
+
+// Traits

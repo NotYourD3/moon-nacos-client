@@ -1,0 +1,13 @@
+// Login: the only thing a gRPC-only Nacos client still needs HTTP for.
+//
+// The token itself is then carried in every gRPC `Payload.metadata.headers`
+// under the key `accessToken` — but obtaining it is a plain form POST against
+// the server's HTTP port (8848), not a gRPC call. That asymmetry is easy to
+// miss and the reason this module exists separately from the transport.
+
+import {
+  "NotYourD3/moon-nacos-client/types",
+  "moonbitlang/core/json",
+  "moonbitlang/core/encoding/percent",
+  "moonbitlang/async/http",
+}

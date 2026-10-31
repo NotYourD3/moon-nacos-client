@@ -54,6 +54,18 @@ pub fn ServerAddr::parse(raw : String) -> ServerAddr raise NacosError {
 }
 
 ///|
+/// The base URL for Nacos HTTP APIs, e.g. `http://127.0.0.1:8848/nacos`.
+///
+/// Login is the one place a gRPC-only client still needs HTTP, and the default
+/// servlet context path is `/nacos` (2.x and 3.x both keep it).
+pub fn ServerAddr::http_base(
+  self : ServerAddr,
+  context_path : String,
+) -> String {
+  "http://" + self.host + ":" + self.port.to_string() + context_path
+}
+
+///|
 /// The port to dial for the gRPC long connection: the HTTP port plus 1000.
 pub fn ServerAddr::grpc_port(self : ServerAddr) -> Int32 {
   self.port + grpc_port_offset
@@ -79,6 +91,8 @@ pub(all) enum AuthKind {
 pub(all) struct NacosOptions {
   servers : Array[ServerAddr]
   namespace_id : String
+  /// Servlet context path of the server's HTTP API, used for login.
+  context_path : String
   auth : AuthKind
   request_timeout_ms : Int32
   connect_timeout_ms : Int32
@@ -93,6 +107,7 @@ pub fn NacosOptions::new(servers : Array[ServerAddr]) -> NacosOptions {
   {
     servers,
     namespace_id: "",
+    context_path: "/nacos",
     auth: NoAuth,
     request_timeout_ms: 3000,
     connect_timeout_ms: 5000,
@@ -122,6 +137,16 @@ pub fn NacosOptions::with_namespace(
   namespace_id : String,
 ) -> NacosOptions {
   { ..self, namespace_id, }
+}
+
+///|
+/// Override the HTTP context path. Only needed when the server is deployed with
+/// a non-default `server.servlet.contextPath`.
+pub fn NacosOptions::with_context_path(
+  self : NacosOptions,
+  context_path : String,
+) -> NacosOptions {
+  { ..self, context_path, }
 }
 
 ///|

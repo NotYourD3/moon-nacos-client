@@ -30,6 +30,7 @@ pub(all) enum AuthKind {
 pub(all) struct NacosOptions {
   servers : Array[ServerAddr]
   namespace_id : String
+  context_path : String
   auth : AuthKind
   request_timeout_ms : Int32
   connect_timeout_ms : Int32
@@ -39,6 +40,7 @@ pub(all) struct NacosOptions {
 pub fn NacosOptions::from_server_strings(Array[String]) -> Self raise NacosError
 pub fn NacosOptions::new(Array[ServerAddr]) -> Self
 pub fn NacosOptions::with_auth(Self, String, String) -> Self
+pub fn NacosOptions::with_context_path(Self, String) -> Self
 pub fn NacosOptions::with_namespace(Self, String) -> Self
 pub fn NacosOptions::with_reconnect(Self, initial_ms~ : Int32, max_ms~ : Int32) -> Self
 pub fn NacosOptions::with_timeouts(Self, request_timeout_ms~ : Int32, connect_timeout_ms~ : Int32) -> Self
@@ -48,6 +50,7 @@ pub(all) struct ServerAddr {
   port : Int32
 }
 pub fn ServerAddr::grpc_port(Self) -> Int32
+pub fn ServerAddr::http_base(Self, String) -> String
 pub fn ServerAddr::parse(String) -> Self raise NacosError
 pub fn ServerAddr::to_string(Self) -> String
 
