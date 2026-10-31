@@ -242,6 +242,26 @@ async fn await_setup_ack(
 }
 
 ///|
+/// Send one request and hand back the whole reply envelope.
+///
+/// `request` throws the body away because a caller that only reads `resultCode`
+/// has no use for it — but a config fetch does: the content and its md5 live in
+/// the body, and there is no way to recover them from the header. Both entry
+/// points share this one implementation so there is a single timeout and
+/// single error-mapping story rather than two that drift apart.
+pub async fn Connection::request_payload(
+  self : Connection,
+  type_name : String,
+  body : String,
+  timeout_ms : Int32,
+) -> @protocol.Payload raise @types.NacosError {
+  if self.closed.val {
+    raise @types.NacosError::Closed
+  }
+  unary_call(self.channel, type_name, body, self.headers, timeout_ms)
+}
+
+///|
 /// Send one request and parse the response header.
 ///
 /// The caller still has to look at `ResponseMeta::is_success()`: a Nacos
@@ -253,16 +273,7 @@ pub async fn Connection::request(
   body : String,
   timeout_ms : Int32,
 ) -> @protocol.ResponseMeta raise @types.NacosError {
-  if self.closed.val {
-    raise @types.NacosError::Closed
-  }
-  let payload = unary_call(
-    self.channel,
-    type_name,
-    body,
-    self.headers,
-    timeout_ms,
-  )
+  let payload = self.request_payload(type_name, body, timeout_ms)
   @protocol.parse_response_meta(payload.json_text())
 }
 

@@ -1,0 +1,15 @@
+// The config centre: read, write and delete Nacos configs over an established
+// connection, with an in-memory snapshot as the offline fallback.
+//
+// This layer owns the meaning of the operations. The protocol package knows
+// how to spell a `ConfigQueryRequest`; deciding that "300 is absent, not an
+// error", and that a snapshot may only stand in when the *network* failed, is
+// policy, and it lives here.
+
+import {
+  "NotYourD3/moon-nacos-client/types",
+  "NotYourD3/moon-nacos-client/internal/protocol",
+  "NotYourD3/moon-nacos-client/internal/transport",
+}
+
+supported_targets = "native"
