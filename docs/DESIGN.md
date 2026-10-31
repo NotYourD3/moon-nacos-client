@@ -91,6 +91,25 @@ let push = ch.open_bidi("/BiRequestStream/requestBiStream")
 
 这也把原风险项「moonrpc 双向流是否满足 Nacos」**降级为已消除**——`BidiStream` 的 send/recv 可交错，正是推送所需。
 
+### 2.2 版本兼容：2.x 与 3.x 同时适配
+
+**结论：可以，而且首版就这么做，几乎零额外成本。** 依据是逐项核对源码后确认的「不变」：
+
+| 关注点 | 2.3.0 | 3.x (develop) | 结论 |
+| --- | --- | --- | --- |
+| gRPC proto（`Payload`/`Metadata`/`Request`/`BiRequestStream`） | metadata=2, body=3, type=3, clientIp=8, headers=7 | **完全一致** | 信封不变 |
+| body 编码 | Jackson JSON 塞进 `Any.value` | **完全一致** | 协议层不变 |
+| 握手 | `ServerCheckRequest` → bi-stream → `ConnectionSetupRequest` → `SetupAckRequest` | 同一套 acceptor | 连接层不变 |
+| 未握手连接的处理 | `UN_REGISTER` | `UN_REGISTER` | 同一个坑 |
+| gRPC 端口 | http + 1000 | `SDK_GRPC_PORT_DEFAULT_OFFSET`（仍 1000） | 端口推导不变 |
+| 登录 API | `POST /nacos/v1/auth/login` | 新增 `/v3/auth/user/login`，但 v1 的 `UserController` 仍被 `NacosAuthPluginWebConfig` 注册（标了 `@Deprecated` 未移除），且两者返回同一 JSON 形状 | **打 v1，两边都能用** |
+
+因此不做版本探测、不写版本分支。真正需要注意的不是「版本」，而是**部署形态**：
+
+- **3.x 把 Console 拆成独立进程（8080）**，服务端 API 仍在 8848 + `/nacos`。我们只用服务端 API，不受影响。
+- **认证不是必然可用**：若服务端配了 `nacos.core.auth.system.type=oauth2`，v1/v3 的用户名密码登录都会失败，需要 OAuth2 客户端凭证——这超出首版范围，遇到时明确报错而不是静默降级。
+- 3.x 新增的 `/v3/admin/*` 等接口首版不用（命名空间管理除外，见拉伸项）；不影响 gRPC 数据面。
+
 ---
 
 ## 3. 包结构（目标目录树）
@@ -244,21 +263,37 @@ pub async fn NamingClient::subscribe(
 - **gRPC 端口推导**：`grpc_port = http_port + 1000`（默认 8848→9848）。规则写成 `derive_grpc_port`，可被配置覆盖（`grpc_port?`）。
 - 支持 `server_addr` 传逗号分隔的地址列表，用于 failover（首版实现「按序尝试 + 记住可用地址」）。
 
-### 5.2 连接建立序列
+### 5.2 连接建立序列（已对照官方源码核对）
 
-1. 解析地址 → 建立到 gRPC 端口的连接。
-2. 开启**双向流**（Nacos 的请求/推送复用同一流）。
-3. 发送 `ConnectionSetupRequest`（携带客户端版本、labels、abilities）。
-4. 等待 `ConnectionSetupResponse`；成功才进入 `Ready`，否则 `NacosError::Transport` 并重试。
-5. `Ready` 后启动**推送读取泵**（见 §5.5）。
+这是最容易做错的一步。官方服务端 `GrpcRequestAcceptor.request()` 在**没有完成 setup 的连接**上会直接返回 `ErrorResponse(UN_REGISTER, "Connection is unregistered.")`——也就是说，**不先跑握手，任何业务请求都不可用**。
 
-> ⚠️ 待核实：`ConnectionSetupRequest/Response` 的具体字段名与 ability 取值，实现前对照 `nacos-api` 官方 proto。
+正确序列（与官方 `GrpcClient.connectToServer()` 一致）：
+
+1. **建连**：TCP → h2c，端口 = `http_port + 1000`（`moonrpc` 的 `MuxChannel::connect`）。
+2. **`ServerCheckRequest`（unary `/Request/request`）**：服务端**在连接有效性检查之前**就处理它，返回 `ServerCheckResponse{connectionId, supportAbilityNegotiation}`。拿到 `connectionId` 说明链路通；不返回该类型 → 判定为非 Nacos 服务端。
+3. **开双向流 `/BiRequestStream/requestBiStream`**。
+4. **在这条流上发 `ConnectionSetupRequest`**（`clientVersion` / `tenant` / `labels` / `abilityTable`）——注意：setup 走**流**，不是 unary。
+5. **等服务端回 `SetupAckRequest`**（服务端注册成功后无 ack 请求直接推送；仅在客户端带了非 null 的 `abilityTable` 时才发）。收到即 `Ready`。
+   - 兼容老服务端：超时未收到 ack 也进入 `Ready`（对应官方 `Thread.sleep(100)` 的降级路径），首个业务请求若拿到 `UN_REGISTER` 再重试一次。
+6. `Ready` 后推送读取泵接管这条流的后续报文（见 §5.5）。
+
+```
+TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
+     └─▶ BiRequestStream ──▶ ConnectionSetupRequest ──▶ SetupAckRequest
+                                    │
+                                    └─▶ (此后) 服务端推送 NotifySubscriber / NamingPush...
+```
+
+> 客户端**主动**推送 ACK：服务端推来的请求（如配置变更通知）要求客户端在同一条流上回一个同 `requestId` 的 `Response`。这是 Nacos 的推拉确认机制，漏发会导致服务端重复推送。
 
 ### 5.3 鉴权（可选，按服务端是否开启）
 
-- 若配置了 `AuthConfig`：先走 HTTP 登录接口拿 `accessToken` 与 `tokenTtl`。
-- 后续每个请求在 envelope `headers` 注入 token；token 接近过期（如剩余 < 10%）时**单飞刷新**（并发请求共享一次刷新）。
-- 登录失败 → `NacosError::AuthFailed`；未配置鉴权则跳过。
+- 登录走 **HTTP**，不是 gRPC：`POST {contextPath}/v1/auth/login`，`application/x-www-form-urlencoded`，参数 `username` / `password`。
+  - 响应 JSON：`{"accessToken":"...","tokenTtl":18000,"globalAdmin":true,"username":"nacos"}`。
+  - 新版服务端另有 `POST /v3/auth/user/login`；首版打 v1（2.x/3.x 都保留兼容）。
+- 后续每个请求把 token 放进 **Payload metadata 的 `headers`**，键名 `accessToken`（默认 auth 插件的 `identityNames` 之一）。
+- `tokenTtl` 是秒级 TTL；剩余 < 10% 时**单飞刷新**（并发请求共享一次刷新），刷新失败不清空旧 token（旧 token 可能仍有效）。
+- 登录失败 → `NacosError::Auth`；未配置鉴权则跳过（服务端未开启鉴权时登录会 403，此时按「无需鉴权」处理并记一次警告）。
 
 ### 5.4 请求/响应关联
 
@@ -335,15 +370,53 @@ pub async fn NamingClient::subscribe(
 
 ## 8. 协议层要点（L2）
 
-- 报文统一为 **envelope**：`headers(Map)` + `requestId` + `module`（"Config"/"Naming"）+ `payload(bytes)`。
-- `headers` 关键项：`type`（payload 的具体请求类型名）、`Client-Version`、鉴权 token、以及 Nacos 要求的 ability 字段。
-- payload 为具体请求的 **protobuf** 编码；编解码基于 `moonrpc` 的 protobuf 运行时。
-- 响应同理；服务端错误通过 `headers`/错误响应体表达，映射为 `NacosError::ServerError`。
-- **所有具体请求类型名与字段以 `nacos-api` 官方 proto 为准**（实现前逐一核对，本文不臆造字段）。
+> 本节所有结论均已对照 `alibaba/nacos` 源码核对（见 `.refs/README.md`），不是推测。
+
+### 8.1 报文信封
+
+信封就是官方 proto 里的 `Payload`，**只有一个**：
+
+```
+Payload { metadata: Metadata, body: google.protobuf.Any }
+Metadata { type: string = 3, clientIp: string = 8, headers: map<string,string> = 7 }
+```
+
+- `metadata.type` = 请求/响应类的 **Java simple name**（如 `ConfigQueryRequest`、`InstanceRequest`、`ErrorResponse`）。服务端用它在 `PayloadRegistry` 里反射找类，找不到直接抛 `Unknown payload type`。
+- `metadata.headers` = 请求头（鉴权 token、自定义 header 都在这里）。
+- `metadata.clientIp` = 客户端本地 IP（服务端用于连接画像，缺省不影响功能）。
+
+### 8.2 body 是 JSON，不是 protobuf
+
+`GrpcUtils.convert()` 把请求对象序列化成 **JSON 字节**塞进 `Any.value`，且**不设 `type_url`**。服务端反向 `JacksonUtils.toObj(bytes, class)`。
+
+因此：**业务字段不需要写任何 protobuf 编解码器**，只要按各请求类的 JSON schema 拼 JSON。这砍掉了原计划里最大的一块工作量。
+
+### 8.3 requestId 在 body 里，且是字符串
+
+- 基类 `Request` 有 `requestId : String`，`Response` 也有 `requestId : String`；它们出现在 JSON 里，**不在信封头里**。
+- gRPC 本身已能按 stream 区分响应，requestId 的作用是：① 服务端推送后客户端回 ACK 时的配对；② 客户端自身的 pending 表关联（同一连接多路复用时不要依赖流顺序）。
+- 生成方式：UUID 字符串即可，不要求单调（原设计的 `RequestIdGen` 单调计数器保留，仅作为可读性/调试优势，不作为协议要求）。
+
+### 8.4 响应成败的判定
+
+`Response.resultCode`：`200` = SUCCESS，`500` = FAIL。失败时看 `errorCode`（对应 `NacosException` 的常量，如 `403` 无权限、`404` 不存在、`500` 服务端错误）+ `message`。
+
+> 注意：不是 0/1，也不是 HTTP 语义。别写 `resultCode == 0`。
+
+### 8.5 各阶段请求类型名（实现时逐个核对，不臆造）
+
+| 阶段 | type | 备注 |
+|---|---|---|
+| 握手 | `ServerCheckRequest` / `ServerCheckResponse` | unary |
+| 握手 | `ConnectionSetupRequest` / `SetupAckRequest` | bi-stream |
+| 错误 | `ErrorResponse` | `errorCode` + `message` |
+| 配置 | `ConfigQueryRequest` / `ConfigPublishRequest` / `ConfigRemoveRequest` / `ConfigChangeNotifyRequest` | P2 |
+| 发现 | `InstanceRequest` / `ServiceQueryRequest` / `SubscribeServiceRequest` / `NamingPushRequest` | P3 |
 
 ### HTTP 回退（拉伸项）
 
 - 预留 `Transport` trait，首版仅 gRPC；后续可加 HTTP 长轮询实现，不改 L3/L4。
+- 注意 HTTP 侧语义不同（配置监听是 **30s 长轮询**，不是服务端推送），不能简单复用 gRPC 的监听模型。
 
 ---
 
