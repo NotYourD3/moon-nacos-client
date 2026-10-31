@@ -9,7 +9,7 @@ import {
 // Values
 pub fn config_batch_listen_body(String, Bool, Array[ConfigListenItem]) -> String
 
-pub fn config_publish_body(String, @types.ConfigKey, String, String?) -> String
+pub fn config_publish_body(String, @types.ConfigKey, String, String) -> String
 
 pub fn config_query_body(String, @types.ConfigKey, String, String) -> String
 
@@ -79,6 +79,7 @@ pub(all) struct ResponseMeta {
   message : String
   request_id : String
 }
+pub fn ResponseMeta::is_config_not_found(Self) -> Bool
 pub fn ResponseMeta::is_success(Self) -> Bool
 pub fn ResponseMeta::to_error(Self) -> @types.NacosError?
 

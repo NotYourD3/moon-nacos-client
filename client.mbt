@@ -148,36 +148,26 @@ pub async fn ConfigClient::publish_config(
   key : @types.ConfigKey,
   content : String,
 ) -> Bool raise @types.NacosError {
-  self.inner.publish_config(key, content, None)
-}
-
-///|
-/// Write a config only if it does not exist yet.
-///
-/// Use this for seeding defaults at boot: with several instances starting at
-/// once, a plain publish would let the last one win and clobber a value an
-/// operator had just set.
-pub async fn ConfigClient::create_config(
-  self : ConfigClient,
-  key : @types.ConfigKey,
-  content : String,
-) -> Bool raise @types.NacosError {
-  self.inner.create_config(key, content)
+  self.inner.publish_config(key, content, "")
 }
 
 ///|
 /// Write a config only if its current md5 matches `expected_md5`.
 ///
 /// Pass the md5 from a previous `get_config`. This is the read-modify-write arm:
-/// if someone else changed the config in between, the write is rejected rather
-/// than silently discarding their change.
+/// if someone else changed the config in between, the write is rejected with an
+/// error rather than silently discarding their change.
+///
+/// There is no create-if-absent counterpart. Nacos compares the digest only when
+/// it is non-blank, so it cannot express "must not exist"; emulating that needs a
+/// read followed by a CAS and is not atomic.
 pub async fn ConfigClient::publish_config_cas(
   self : ConfigClient,
   key : @types.ConfigKey,
   content : String,
   expected_md5 : String,
 ) -> Bool raise @types.NacosError {
-  self.inner.publish_config(key, content, Some(expected_md5))
+  self.inner.publish_config(key, content, expected_md5)
 }
 
 ///|

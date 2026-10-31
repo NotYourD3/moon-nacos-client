@@ -31,6 +31,18 @@ const CONFIG_NOT_FOUND : Int32 = 300
 const CONFIG_NOT_MODIFIED : Int32 = 304
 
 ///|
+/// Whether a reply is really "that config does not exist".
+///
+/// Verified against a live 2.4.3 server: the answer arrives on the **failure**
+/// path — `resultCode` 500 carrying `errorCode` 300 — not as a 300 `resultCode`.
+/// `ConfigQueryResponse.CONFIG_NOT_FOUND` is the *error* code, and the constant
+/// worth checking is `errorCode`. A server may also use the 300 as a plain
+/// `resultCode`, so both spellings are accepted rather than betting on one.
+pub fn ResponseMeta::is_config_not_found(self : ResponseMeta) -> Bool {
+  self.error_code == CONFIG_NOT_FOUND || self.result_code == CONFIG_NOT_FOUND
+}
+
+///|
 /// The tail every Nacos request JSON carries: an empty header map (the auth
 /// token travels in the *envelope* headers, not here) and the request id.
 fn request_tail(request_id : String) -> String {
@@ -77,29 +89,29 @@ pub fn config_query_body(
 ///|
 /// Body of a `ConfigPublishRequest`.
 ///
-/// `cas_md5` is check-and-set, and the two arms mean opposite things:
+/// `cas_md5` is check-and-set: when **non-empty**, the server writes only if the
+/// stored config's md5 equals it, and rejects the write otherwise. An empty
+/// string is a plain, unguarded publish.
 ///
-/// - `None` — a plain publish. Last writer wins, no precondition.
-/// - `Some("")` — publish **only if the config does not exist yet**. This is the
-///   arm that makes a create-not-overwrite safe.
-/// - `Some(digest)` — publish only if the current content hashes to `digest`.
-///
-/// Collapsing `Some("")` into `None` would silently turn a guarded create into
-/// an overwrite, which is why this is an option rather than a string.
+/// There is deliberately no "create only if absent" arm. Nacos has no such
+/// primitive: `ConfigPublishRequestHandler` (2.4.3) guards the comparison with
+/// `StringUtils.isNotBlank(request.getCasMd5())`, so a blank digest skips the
+/// check entirely rather than asserting absence. Exposing `Some("")` as
+/// "create if missing" — which this client did until a live server proved
+/// otherwise — silently overwrites whatever is already there.
 pub fn config_publish_body(
   request_id : String,
   key : @types.ConfigKey,
   content : String,
-  cas_md5 : String?,
+  cas_md5 : String,
 ) -> String {
   let mut out = "{"
   out += "\"dataId\":\"" + json_escape(key.data_id) + "\","
   out += "\"group\":\"" + json_escape(key.group) + "\","
   out += tenant_field(key.tenant)
   out += "\"content\":\"" + json_escape(content) + "\","
-  match cas_md5 {
-    Some(digest) => out += "\"casMd5\":\"" + json_escape(digest) + "\","
-    None => ()
+  if cas_md5 != "" {
+    out += "\"casMd5\":\"" + json_escape(cas_md5) + "\","
   }
   out += request_tail(request_id)
   out + "}"
@@ -182,8 +194,7 @@ pub fn parse_config_query_response(
   meta : ResponseMeta,
   body : String,
 ) -> @types.ConfigValue? raise @types.NacosError {
-  if meta.result_code == CONFIG_NOT_FOUND ||
-    meta.result_code == CONFIG_NOT_MODIFIED {
+  if meta.is_config_not_found() || meta.result_code == CONFIG_NOT_MODIFIED {
     return None
   }
   match meta.to_error() {

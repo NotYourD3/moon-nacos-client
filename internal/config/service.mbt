@@ -159,15 +159,20 @@ pub async fn ConfigService::get_config(
 ///|
 /// Publish a config. Returns `true` when the server accepted the write.
 ///
-/// `cas_md5` is check-and-set, and the empty string is meaningful: `Some("")`
-/// means *create only, do not overwrite* — the write fails if the config already
-/// exists. `None` is an unconditional overwrite. Pass the md5 from a previous
-/// `get_config` for a compare-and-set update.
+/// `cas_md5` is check-and-set. Leave it empty for an unconditional write; pass
+/// the md5 from a previous `get_config` to write only if nobody changed the
+/// config in between. A rejected CAS raises rather than returning `false`, so a
+/// caller cannot mistake "someone else got there first" for "nothing to do".
+///
+/// There is no create-if-absent variant: Nacos' handler only compares when the
+/// digest is non-blank, so an empty one means "skip the check", not "assert it
+/// is missing". Emulating it would need a read followed by a CAS, which is not
+/// atomic — see `docs/DESIGN.md` §8.6.
 pub async fn ConfigService::publish_config(
   self : ConfigService,
   key : @types.ConfigKey,
   content : String,
-  cas_md5 : String?,
+  cas_md5 : String,
 ) -> Bool raise @types.NacosError {
   let resolved = self.resolve(key)
   let body = @protocol.config_publish_body(
@@ -190,25 +195,13 @@ pub async fn ConfigService::publish_config(
 }
 
 ///|
-/// Create a config only if it does not exist yet.
-///
-/// Sugar over `publish_config(key, content, Some(""))`; named because "publish
-/// that must not clobber" is a different intent from "publish" and reads badly
-/// as a trailing empty string at the call site.
-pub async fn ConfigService::create_config(
-  self : ConfigService,
-  key : @types.ConfigKey,
-  content : String,
-) -> Bool raise @types.NacosError {
-  self.publish_config(key, content, Some(""))
-}
-
-///|
 /// Delete a config.
 ///
-/// Deleting an absent config is a success on the server, so this returns `true`
-/// either way — the operation is idempotent by design and callers do not need
-/// to check first.
+/// Idempotent by contract, and that has to be enforced here: a live server
+/// answers `errorCode 300` ("config data not exist") when asked to delete
+/// something that is already gone, which would otherwise turn every retry of a
+/// delete into a spurious failure. The caller wants the key gone; whether this
+/// call or an earlier one removed it does not matter.
 pub async fn ConfigService::remove_config(
   self : ConfigService,
   key : @types.ConfigKey,
@@ -225,7 +218,11 @@ pub async fn ConfigService::remove_config(
     self.request_timeout_ms,
   )
   match meta.to_error() {
-    Some(err) => raise err
+    Some(err) =>
+      // "already gone" is the outcome the caller asked for, not a failure.
+      if !meta.is_config_not_found() {
+        raise err
+      }
     None => ()
   }
   self.snapshot.remove(resolved)

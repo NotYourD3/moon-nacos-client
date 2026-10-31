@@ -38,11 +38,10 @@ pub struct ConfigService {
   snapshot : ConfigSnapshot
   listeners : ConfigListenRegistry
 }
-pub async fn ConfigService::create_config(Self, @types.ConfigKey, String) -> Bool raise @types.NacosError
 pub async fn ConfigService::get_config(Self, @types.ConfigKey) -> @types.ConfigValue? raise @types.NacosError
 pub fn ConfigService::new(@transport.Connection, String, Int32) -> Self
 pub async fn ConfigService::next_change(Self, Int32) -> @types.ConfigKey? raise @types.NacosError
-pub async fn ConfigService::publish_config(Self, @types.ConfigKey, String, String?) -> Bool raise @types.NacosError
+pub async fn ConfigService::publish_config(Self, @types.ConfigKey, String, String) -> Bool raise @types.NacosError
 pub async fn ConfigService::remove_config(Self, @types.ConfigKey) -> Bool raise @types.NacosError
 pub async fn ConfigService::resubscribe_all(Self) -> Array[@types.ConfigKey] raise @types.NacosError
 pub fn ConfigService::snapshot_get(Self, @types.ConfigKey) -> @types.ConfigValue?

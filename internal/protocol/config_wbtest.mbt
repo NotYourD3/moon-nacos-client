@@ -35,20 +35,18 @@ test "query body includes tenant and localMd5 when set" {
 }
 
 ///|
-test "publish body keeps plain, create-only and compare-and-set apart" {
-  let plain = parse_body(config_publish_body("r1", sample_key(), "a=1", None))
+test "publish body omits casMd5 when there is no precondition" {
+  let plain = parse_body(config_publish_body("r1", sample_key(), "a=1", ""))
   assert_true(json_field(plain, "casMd5") is None)
+}
 
-  // Some("") is the create-only arm. It must survive as an explicit empty
-  // string: dropping the field would turn a guarded create into an overwrite.
-  let create = parse_body(
-    config_publish_body("r2", sample_key(), "a=1", Some("")),
-  )
-  assert_eq(json_field_string(create, "casMd5"), "")
-  assert_true(json_field(create, "casMd5") is Some(_))
-
+///|
+test "publish body carries casMd5 verbatim when set" {
+  // The server compares only when the digest is non-blank
+  // (`ConfigPublishRequestHandler`, 2.4.3), so an empty string must never be
+  // emitted as if it were a precondition — it would read as "skip the check".
   let cas = parse_body(
-    config_publish_body("r3", sample_key(), "a=1", Some("deadbeef")),
+    config_publish_body("r3", sample_key(), "a=1", "deadbeef"),
   )
   assert_eq(json_field_string(cas, "casMd5"), "deadbeef")
 }
@@ -56,7 +54,7 @@ test "publish body keeps plain, create-only and compare-and-set apart" {
 ///|
 test "publish body escapes content so multi-line configs survive" {
   let content = "server:\n  port: 8080\n  note: \"quoted\"\n"
-  let body = config_publish_body("r1", sample_key(), content, None)
+  let body = config_publish_body("r1", sample_key(), content, "")
   // The literal newline must not appear raw inside the JSON string.
   assert_false(body.contains("\"content\":\"server:\n"))
   let json = parse_body(body)
@@ -130,6 +128,32 @@ test "a 300 query response is absent, not an error" {
   }
   let value = parse_config_query_response(meta, "{\"content\":\"\"}")
   assert_true(value is None)
+}
+
+///|
+test "not-found arrives as errorCode 300 on the failure path" {
+  // What a live 2.4.3 server actually sends: resultCode 500 with errorCode 300.
+  // Checking resultCode alone — the obvious reading of `CONFIG_NOT_FOUND = 300`
+  // — misses this and turns every read of an unwritten key into an exception.
+  let meta : ResponseMeta = {
+    result_code: 500,
+    error_code: 300,
+    message: "config data not exist",
+    request_id: "r1",
+  }
+  assert_true(meta.is_config_not_found())
+  assert_true(parse_config_query_response(meta, "{}") is None)
+}
+
+///|
+test "a genuine server error is not mistaken for not-found" {
+  let meta : ResponseMeta = {
+    result_code: 500,
+    error_code: 500,
+    message: "boom",
+    request_id: "r1",
+  }
+  assert_false(meta.is_config_not_found())
 }
 
 ///|
