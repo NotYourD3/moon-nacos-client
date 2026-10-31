@@ -1,0 +1,4 @@
+// Transport internals: request-id allocation, reconnect backoff, and — once the
+// socket layer lands — the gRPC channel wrapper, login and redo bookkeeping.
+// Nothing here is exported to users; the public surface lives in `types` and the
+// root package.

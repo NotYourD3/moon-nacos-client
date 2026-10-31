@@ -19,8 +19,20 @@ repository = "https://github.com/NotYourD3/moon-nacos-client"
 
 license = "Apache-2.0"
 
-keywords = ["nacos", "service-discovery", "config-center", "microservices", "client", "grpc"]
+keywords = [
+  "nacos",
+  "service-discovery",
+  "config-center",
+  "microservices",
+  "client",
+  "grpc",
+]
 
 preferred_target = "native"
 
 description = "A MoonBit client SDK for Nacos 2.x: dynamic configuration and service discovery over gRPC long connections."
+
+import {
+  "moonbitstack/moonrpc@0.21.2",
+  "moonbitlang/async@0.22.5",
+}

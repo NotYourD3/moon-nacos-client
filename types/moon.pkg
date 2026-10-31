@@ -1,0 +1,8 @@
+// Public types shared by every layer of the client.
+// Nothing here depends on transport or protocol packages: this package is the
+// root of the dependency graph so users can name our types without pulling in
+// the network stack.
+
+import {
+  "moonbitlang/core/string",
+}

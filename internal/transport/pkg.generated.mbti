@@ -1,0 +1,31 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "NotYourD3/moon-nacos-client/internal/transport"
+
+import {
+  "moonbitlang/core/ref",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) struct BackoffPolicy {
+  initial_ms : Int32
+  max_ms : Int32
+  factor : Double
+}
+pub fn BackoffPolicy::delay_ms(Self, Int32) -> Int32
+pub fn BackoffPolicy::jittered_delay_ms(Self, Int32, Double) -> Int32
+pub fn BackoffPolicy::new(initial_ms? : Int32, max_ms? : Int32, factor? : Double) -> Self
+
+pub(all) struct RequestIdGen {
+  counter : @ref.Ref[Int64]
+}
+pub fn RequestIdGen::issued(Self) -> Int64
+pub fn RequestIdGen::new() -> Self
+pub fn RequestIdGen::next(Self) -> Int64
+
+// Type aliases
+
+// Traits

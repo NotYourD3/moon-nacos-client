@@ -1,0 +1,56 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "NotYourD3/moon-nacos-client/types"
+
+// Values
+pub let default_http_port : Int32
+
+pub let grpc_port_offset : Int32
+
+// Errors
+pub(all) suberror NacosError {
+  Transport(String)
+  Auth(String)
+  NotFound(String)
+  Server(Int32, String)
+  Timeout(String)
+  Protocol(String)
+  Closed
+}
+pub fn NacosError::is_retryable(Self) -> Bool
+pub fn NacosError::output(Self, &Logger) -> Unit
+pub fn NacosError::to_string(Self) -> String
+pub impl Show for NacosError
+
+// Types and methods
+pub(all) enum AuthKind {
+  NoAuth
+  UsernamePassword(String, String)
+}
+
+pub(all) struct NacosOptions {
+  servers : Array[ServerAddr]
+  namespace_id : String
+  auth : AuthKind
+  request_timeout_ms : Int32
+  connect_timeout_ms : Int32
+  reconnect_initial_ms : Int32
+  reconnect_max_ms : Int32
+}
+pub fn NacosOptions::from_server_strings(Array[String]) -> Self raise NacosError
+pub fn NacosOptions::new(Array[ServerAddr]) -> Self
+pub fn NacosOptions::with_auth(Self, String, String) -> Self
+pub fn NacosOptions::with_namespace(Self, String) -> Self
+pub fn NacosOptions::with_reconnect(Self, initial_ms~ : Int32, max_ms~ : Int32) -> Self
+pub fn NacosOptions::with_timeouts(Self, request_timeout_ms~ : Int32, connect_timeout_ms~ : Int32) -> Self
+
+pub(all) struct ServerAddr {
+  host : String
+  port : Int32
+}
+pub fn ServerAddr::grpc_port(Self) -> Int32
+pub fn ServerAddr::parse(String) -> Self raise NacosError
+pub fn ServerAddr::to_string(Self) -> String
+
+// Type aliases
+
+// Traits
