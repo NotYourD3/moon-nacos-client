@@ -16,7 +16,6 @@ import {
 pub struct ConfigClient {
   inner : @config.ConfigService
 }
-pub async fn ConfigClient::create_config(Self, @types.ConfigKey, String) -> Bool raise @types.NacosError
 pub async fn ConfigClient::get_config(Self, @types.ConfigKey) -> @types.ConfigValue? raise @types.NacosError
 pub async fn ConfigClient::next_change(Self, Int32) -> @types.ConfigKey? raise @types.NacosError
 pub async fn ConfigClient::publish_config(Self, @types.ConfigKey, String) -> Bool raise @types.NacosError
