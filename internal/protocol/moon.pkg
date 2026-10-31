@@ -1,0 +1,12 @@
+// The Nacos wire envelope: every request and response travels as a `Payload`
+// protobuf message whose `body` is the JSON text of the concrete request.
+//
+// Field numbers come from alibaba/nacos `api/src/main/proto/nacos_grpc_service.proto`
+// (2.3.0) and are unusual on purpose — they are inherited from an older schema:
+//
+//   message Metadata { string type = 3; string clientIp = 8; map<string,string> headers = 7; }
+//   message Payload  { Metadata metadata = 2; google.protobuf.Any body = 3; }
+
+import {
+  "moonbitstack/moonrpc/proto",
+}

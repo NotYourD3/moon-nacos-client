@@ -1,0 +1,40 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "NotYourD3/moon-nacos-client/internal/protocol"
+
+import {
+  "moonbitstack/moonrpc/proto",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) struct AnyBody {
+  type_url : String
+  value : Bytes
+}
+pub fn AnyBody::decode(Bytes) -> Self raise @proto.PbError
+pub fn AnyBody::encode(Self) -> Bytes
+
+pub(all) struct Metadata {
+  type_ : String
+  client_ip : String
+  headers : Map[String, String]
+}
+pub fn Metadata::decode(Bytes) -> Self raise @proto.PbError
+pub fn Metadata::encode(Self) -> Bytes
+
+pub(all) struct Payload {
+  metadata : Metadata?
+  body : AnyBody?
+}
+pub fn Payload::decode(Bytes) -> Self raise @proto.PbError
+pub fn Payload::encode(Self) -> Bytes
+pub fn Payload::json_body(Self) -> Bytes
+pub fn Payload::request(String, Bytes, Map[String, String], String) -> Self
+pub fn Payload::type_name(Self) -> String
+
+// Type aliases
+
+// Traits
