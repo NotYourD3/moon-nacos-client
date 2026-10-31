@@ -157,3 +157,13 @@ pub fn Payload::json_body(self : Payload) -> Bytes {
     None => b""
   }
 }
+
+///|
+/// The JSON body decoded as text. Nacos always sends UTF-8 JSON here, so a
+/// decode failure means the peer sent something that is not a Nacos payload.
+pub fn Payload::json_text(self : Payload) -> String raise @types.NacosError {
+  let bytes = self.json_body()
+  @utf8.decode(bytes) catch {
+    _ => raise @types.NacosError::Protocol("payload body is not valid UTF-8")
+  }
+}

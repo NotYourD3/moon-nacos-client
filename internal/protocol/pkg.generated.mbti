@@ -2,10 +2,26 @@
 package "NotYourD3/moon-nacos-client/internal/protocol"
 
 import {
+  "NotYourD3/moon-nacos-client/types",
   "moonbitstack/moonrpc/proto",
 }
 
 // Values
+pub fn connection_setup_body(String, String, String, Map[String, String], Map[String, Bool]?) -> String
+
+pub fn json_bool_map(Map[String, Bool]) -> String
+
+pub fn json_escape(String) -> String
+
+pub fn json_string_map(Map[String, String]) -> String
+
+pub fn parse_response_meta(String) -> ResponseMeta raise @types.NacosError
+
+pub fn parse_server_check(String) -> ServerCheckInfo raise @types.NacosError
+
+pub fn parse_setup_ack(String) -> Unit raise @types.NacosError
+
+pub fn server_check_body(String) -> String
 
 // Errors
 
@@ -32,8 +48,23 @@ pub(all) struct Payload {
 pub fn Payload::decode(Bytes) -> Self raise @proto.PbError
 pub fn Payload::encode(Self) -> Bytes
 pub fn Payload::json_body(Self) -> Bytes
+pub fn Payload::json_text(Self) -> String raise @types.NacosError
 pub fn Payload::request(String, Bytes, Map[String, String], String) -> Self
 pub fn Payload::type_name(Self) -> String
+
+pub(all) struct ResponseMeta {
+  result_code : Int32
+  error_code : Int32
+  message : String
+  request_id : String
+}
+pub fn ResponseMeta::is_success(Self) -> Bool
+pub fn ResponseMeta::to_error(Self) -> @types.NacosError?
+
+pub(all) struct ServerCheckInfo {
+  connection_id : String
+  support_ability_negotiation : Bool
+}
 
 // Type aliases
 
