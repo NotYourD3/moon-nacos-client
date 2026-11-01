@@ -24,13 +24,15 @@ implement one.
 | Phase | Capability | State |
 |-------|------------|-------|
 | P1 | gRPC long connection, address resolution, handshake, username/password login, request–response correlation | done |
+| P1 | Automatic reconnect: exponential backoff with jitter, server failover, liveness heartbeat, subscription restore | done |
 | P2 | Config: `get_config` / `publish_config` / `publish_config_cas` / `remove_config`, `subscribe` + push-driven change events, in-memory snapshot fallback | done |
-| P1 | Automatic reconnect with redo of registrations and subscriptions | backoff policy written, not yet wired into a reconnect loop |
 | P3 | Naming: register/deregister, `get_all_instances`, `select_instances`, weighted-random load balancing, instance push | not started |
 | — | Stretch: HTTP fallback transport, TLS, persistent instances, on-disk snapshot | not started |
 
-Verified against a live **Nacos 2.4.3** (standalone) on both the config read path and the
-push path. 95 tests run without a server; `cmd/example` is the round trip that needs one.
+Verified against a live **Nacos 2.4.3** (standalone): the config round trip, the push path,
+and a full outage — server killed, restarted, client reconnected on its own and the
+subscription kept working. 117 tests run without a server; `cmd/example` and `cmd/reconnect`
+are the ones that need one.
 
 ## Quick start
 
@@ -68,8 +70,33 @@ async fn main {
 ```
 
 `server_addr` is the **HTTP** address (`8848`); the gRPC port is derived by adding 1000.
-`connect` takes a task group because the connection needs a task reading frames off the
-socket for as long as it lives — MoonBit has no unstructured spawn, so the group owns it.
+Several addresses may be given comma-separated: the client connects to the first that
+answers and walks the list on each reconnect.
+
+`connect` takes a task group because the connection needs tasks reading frames and
+supervising the link for as long as it lives — MoonBit has no unstructured spawn, so the
+group owns them.
+
+## Reconnects
+
+Losing the server is not an error path you have to write. The client notices on its own and
+rebuilds the connection, then re-registers everything it had told the server — config
+subscriptions included.
+
+```mbt nocheck
+client.is_connected()            // false mid-reconnect; requests wait rather than fail
+client.generation()              // rises on every successful reconnect
+client.consecutive_failures()    // 0 while healthy; climbing means the address is wrong
+client.last_reconnect_error()    // the reason the last attempt failed
+```
+
+Two things it deliberately does **not** do:
+
+- **Replay requests.** After a timeout nobody can tell whether the server applied a write,
+  so replaying could publish the same config twice or resurrect a deletion. A request that
+  failed is final; only calls made *while* disconnected wait for the link.
+- **Give up.** Retries continue with backoff capped at 30s for as long as the client lives.
+  A client that outlives a server restart should not silently stop working.
 
 ## Three behaviours worth knowing before you use it
 
@@ -85,6 +112,12 @@ never the *write*.
 **A change push carries no content.** `next_change` gives you the key, never the value. Read
 the config again before acting on it.
 
+**Every server push needs an acknowledgement.** Nacos queues a notification per client and
+waits for the reply; without it the server logs `Push fail` and redelivers on a widening
+interval, so one config edit arrives several times. This client answers before delivering,
+but it is worth knowing if you implement the protocol yourself — a config notification looks
+like plain data, and nothing about it suggests a reply is expected.
+
 **`cas_md5` cannot express "create only if absent".** Nacos compares the digest only when it
 is non-blank (`ConfigPublishRequestHandler` guards with `StringUtils.isNotBlank`), so a blank
 one means "skip the check". `publish_config_cas` is the read-modify-write guard; there is no
@@ -97,11 +130,12 @@ moon.pkg, client.mbt     # public surface: NacosClient, ConfigClient
 types/                   # ConfigKey, ConfigValue, NacosOptions, NacosError
 internal/
   protocol/              # Payload envelope (protobuf) + request/response JSON
-  transport/             # MuxChannel connection, handshake, request ids, backoff
+  transport/             # connection, handshake, reconnect supervisor, heartbeat, dispatch
   auth/                  # HTTP login -> access token
   config/                # reads, writes, subscriptions, snapshot
-cmd/smoke/               # M1 handshake check against a real server
+cmd/smoke/               # handshake check against a real server
 cmd/example/             # full config round trip against a real server
+cmd/reconnect/           # survives a server restart; watches generation and re-subscription
 ```
 
 `metadata.type` on each payload names the request class, and the body is **JSON text**, not
@@ -120,9 +154,9 @@ Nacos **2.x** is the target. The 3.x protocol is unchanged for every call this c
 
 ```bash
 moon update
-moon check --target all
-moon test  --target all
-moon fmt   --check
+moon check
+moon test
+moon fmt --check
 ```
 
 The examples need a running server:
@@ -130,6 +164,7 @@ The examples need a running server:
 ```bash
 startup.cmd -m standalone            # in the Nacos distribution
 timeout 60 moon run cmd/example
+timeout 400 moon run cmd/reconnect   # kill and restart the server while it runs
 ```
 
 Both binaries are run under `timeout` on purpose: `close` detaches the socket without waking
