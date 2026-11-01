@@ -1,14 +1,17 @@
 supported_targets = "native"
 
-// Transport internals: request-id allocation, reconnect backoff, and — once the
-// socket layer lands — the gRPC channel wrapper, login and redo bookkeeping.
-// Nothing here is exported to users; the public surface lives in `types` and the
-// root package.
+// Transport internals: request-id allocation, reconnect backoff, the gRPC
+// channel wrapper — dialling, login, the handshake — and the tasks that keep the
+// link alive. Nothing here is exported to users; the public surface lives in
+// `types` and the root package.
 
 import {
   "NotYourD3/moon-nacos-client/types",
+  "NotYourD3/moon-nacos-client/internal/auth",
   "NotYourD3/moon-nacos-client/internal/protocol",
   "moonbitstack/moonrpc/net",
   "moonbitlang/async",
+  "moonbitlang/async/aqueue",
+  "moonbitlang/async/cond_var",
   "moonbitlang/core/encoding/utf8",
 }

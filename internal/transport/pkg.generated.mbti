@@ -6,7 +6,6 @@ import {
   "NotYourD3/moon-nacos-client/types",
   "moonbitlang/async",
   "moonbitlang/core/ref",
-  "moonbitstack/moonrpc/net",
 }
 
 // Values
@@ -25,17 +24,17 @@ pub fn BackoffPolicy::jittered_delay_ms(Self, Int32, Double) -> Int32
 pub fn BackoffPolicy::new(initial_ms? : Int32, max_ms? : Int32, factor? : Double) -> Self
 
 pub struct Connection {
-  channel : @net.MuxChannel
-  stream : @net.BidiStream
-  connection_id : String
-  headers : Map[String, String]
-  pump : @async.Task[Unit]
-  closed : @ref.Ref[Bool]
+  // private fields
 }
 pub fn Connection::close(Self) -> Unit
-pub async fn[G] Connection::connect(@types.ServerAddr, @types.NacosOptions, @async.TaskGroup[G], Map[String, String]) -> Self raise @types.NacosError
+pub async fn[G] Connection::connect(@types.NacosOptions, @async.TaskGroup[G]) -> Self raise @types.NacosError
 pub fn Connection::connection_id(Self) -> String
+pub fn Connection::consecutive_failures(Self) -> Int32
+pub fn Connection::current_server(Self) -> String
+pub fn Connection::generation(Self) -> Int32
 pub fn Connection::is_closed(Self) -> Bool
+pub fn Connection::is_connected(Self) -> Bool
+pub fn Connection::last_reconnect_error(Self) -> String
 pub async fn Connection::next_push(Self, Int32) -> @protocol.Payload? raise @types.NacosError
 pub async fn Connection::request(Self, String, String, Int32) -> @protocol.ResponseMeta raise @types.NacosError
 pub async fn Connection::request_payload(Self, String, String, Int32) -> @protocol.Payload raise @types.NacosError

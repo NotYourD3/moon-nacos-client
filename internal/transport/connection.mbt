@@ -11,6 +11,10 @@
 //
 // `ServerCheckRequest` is the one unary call that works before registration,
 // because the server handles it before its connection-validity check.
+//
+// A connection is not a one-shot object. The supervisor in `supervise.mbt`
+// rebuilds it whenever the link drops, so everything below is written to be
+// callable more than once against the same `Core`.
 
 ///|
 /// The single unary method every Nacos request shares; the concrete operation is
@@ -35,20 +39,13 @@ const CLIENT_VERSION : String = "moon-nacos-client/0.1.0"
 const LEGACY_SETTLE_MS : Int32 = 100
 
 ///|
-/// One live connection to a Nacos server.
+/// One Nacos client, holding a connection that repairs itself.
 ///
-/// Holds the multiplexed channel (many concurrent calls over one TCP connection)
-/// and the push stream. Both must outlive every request, so `Connection` owns
-/// them rather than borrowing.
+/// The handle is a set of shared references (`Core`), so copying it is free and
+/// every copy sees reconnects. There is exactly one connection behind it, so
+/// create one per process or per namespace, not per call.
 pub struct Connection {
-  channel : @net.MuxChannel
-  stream : @net.BidiStream
-  connection_id : String
-  /// Headers attached to every outgoing payload, including the auth token.
-  headers : Map[String, String]
-  /// The frame pump. Kept so `close()` can cancel it — see `close`.
-  pump : @async.Task[Unit]
-  closed : Ref[Bool]
+  priv core : Core
 }
 
 ///|
@@ -113,17 +110,129 @@ async fn unary_call(
 }
 
 ///|
-/// Open a connection and run the full handshake.
+/// Exchange the configured credentials for an access token and store it.
 ///
-/// `group` owns the read pump: the channel cannot make progress without a task
-/// reading frames off the socket, and tying that task to the caller's task group
-/// is what guarantees `close()` leaves no orphan behind.
+/// Re-run on every reconnect rather than once at `connect`: the token has a TTL
+/// measured in hours, and a client that reconnects after a long outage would
+/// otherwise present an expired one and see every request rejected.
+async fn Core::refresh_headers(self : Core) -> Unit raise @types.NacosError {
+  match self.options.auth {
+    @types.NoAuth => self.headers.val = Map([])
+    @types.UsernamePassword(user, secret) => {
+      let addr = self.current_addr()
+      let session = @auth.login(
+        addr.http_base(self.options.context_path),
+        user,
+        secret,
+      )
+      let headers : Map[String, String] = Map([])
+      if session.access_token != "" {
+        // The name Nacos reads on the server side; it is not an HTTP header,
+        // it rides in `Payload.metadata.headers`.
+        headers["accessToken"] = session.access_token
+      }
+      self.headers.val = headers
+    }
+  }
+}
+
+///|
+/// The server this client is currently pointed at.
+fn Core::current_addr(self : Core) -> @types.ServerAddr {
+  let servers = self.options.servers
+  let index = self.addr_index.val
+  if index >= 0 && index < servers.length() {
+    servers[index]
+  } else {
+    servers[0]
+  }
+}
+
+///|
+/// Advance to the next configured server, wrapping around.
+///
+/// A single-node deployment has a one-entry list, so this is a no-op there —
+/// the client keeps retrying the only server it was given, which is what an
+/// operator running one Nacos expects.
+fn Core::next_addr(self : Core) -> @types.ServerAddr {
+  let count = self.options.servers.length()
+  if count == 0 {
+    return self.current_addr()
+  }
+  self.addr_index.val = (self.addr_index.val + 1) % count
+  self.current_addr()
+}
+
+///|
+/// Open a connection and start its supervisor.
+///
+/// Tries every configured server once before giving up: an operator who listed
+/// three servers meant it, and failing on the first dead one would make the list
+/// decorative. The supervisor is only started once a link exists, so a client
+/// that never connects never leaves a retry loop running behind a thrown error.
 pub async fn[G] Connection::connect(
-  addr : @types.ServerAddr,
   options : @types.NacosOptions,
   group : @async.TaskGroup[G],
-  headers : Map[String, String],
 ) -> Connection raise @types.NacosError {
+  if options.servers.length() == 0 {
+    raise @types.NacosError::Transport(
+      "at least one server address is required",
+    )
+  }
+  let core = Core::new(options)
+  core.refresh_headers()
+  let mut last_error : @types.NacosError? = None
+  let mut attempt = 0
+  let mut link : Link? = None
+  while attempt < options.servers.length() && link is None {
+    let addr = core.current_addr()
+    let generation = core.generation.val + 1
+    let opened : Result[Link, @types.NacosError] = Ok(
+      open_link(core, addr, generation, group),
+    ) catch {
+      err => Err(err)
+    }
+    match opened {
+      Ok(value) => link = Some(value)
+      Err(err) => {
+        last_error = Some(err)
+        let _ = core.next_addr()
+      }
+    }
+    attempt = attempt + 1
+  }
+  match link {
+    Some(value) => core.install(value)
+    None =>
+      match last_error {
+        Some(err) => raise err
+        None => raise @types.NacosError::Transport("no server could be reached")
+      }
+  }
+  // The supervisor owns reconnection; the heartbeat keeps an idle connection
+  // from being ejected for silence; the dispatcher is the single reader of the
+  // push stream. All three live in the caller's group and are cancelled by
+  // `close`.
+  let supervisor = group.spawn(() => supervise(core, group), no_wait=true)
+  let heartbeat = group.spawn(() => heartbeat_loop(core), no_wait=true)
+  let dispatcher = group.spawn(() => dispatch_loop(core), no_wait=true)
+  core.tasks.val = [supervisor, heartbeat, dispatcher]
+  { core, }
+}
+
+///|
+/// Build one link: socket, read pump, handshake.
+///
+/// The pump starts before the handshake because the handshake is unary calls
+/// that make no progress without something reading frames. Every failure below
+/// releases both the socket and the pump — a half-open channel keeps the read
+/// blocked, which would leak a fd and a task on every failed attempt.
+async fn[G] open_link(
+  core : Core,
+  addr : @types.ServerAddr,
+  generation : Int32,
+  group : @async.TaskGroup[G],
+) -> Link raise @types.NacosError {
   let channel = @net.MuxChannel::connect(addr.host, addr.grpc_port()) catch {
     err => {
       let detail = "cannot reach " +
@@ -135,27 +244,34 @@ pub async fn[G] Connection::connect(
       raise @types.NacosError::Transport(detail)
     }
   }
-  let pump = group.spawn(() => channel.read_pump(), no_wait=true)
-  // Every failure below must release the socket *and* the pump: a half-open
-  // channel keeps the read blocked, which would leak both a fd and a task on
-  // every failed connect attempt.
+  let pump = group.spawn(
+    () => {
+      channel.read_pump()
+      // The pump only returns when the socket is gone, so this is the most
+      // reliable disconnect signal available — it fires before any request has a
+      // chance to fail.
+      core.mark_lost(generation)
+    },
+    no_wait=true,
+  )
   errdefer {
     pump.cancel()
     channel.close()
   }
-  let (stream, connection_id) = run_handshake(channel, options, headers)
-  { channel, stream, connection_id, headers, pump, closed: Ref(false), }
+  let (stream, connection_id) = run_handshake(core, channel)
+  { channel, stream, connection_id, generation, addr, pump, }
 }
 
 ///|
-/// The part of `connect` that runs once the socket is up: server check, then the
-/// stream setup. Split out so the caller can close the channel on any failure
-/// without repeating `close()` at every raise site.
+/// The part of `open_link` that runs once the socket is up: server check, then
+/// the stream setup. Split out so the caller can close the channel on any
+/// failure without repeating `close()` at every raise site.
 async fn run_handshake(
+  core : Core,
   channel : @net.MuxChannel,
-  options : @types.NacosOptions,
-  headers : Map[String, String],
 ) -> (@net.BidiStream, String) raise @types.NacosError {
+  let headers = core.headers.val
+  let options = core.options
   // Step 2: the only call the server accepts before registration.
   let check = unary_call(
     channel,
@@ -249,16 +365,35 @@ async fn await_setup_ack(
 /// the body, and there is no way to recover them from the header. Both entry
 /// points share this one implementation so there is a single timeout and
 /// single error-mapping story rather than two that drift apart.
+///
+/// A request that fails is **not** retried, even when the link turns out to be
+/// dead. Nacos' own runtime guide is explicit about why: after a timeout the
+/// client cannot tell whether the server applied a write, so replaying it could
+/// publish the same config twice or resurrect a deletion. Reads that care about
+/// availability are retried one layer up, where "is this operation idempotent"
+/// is actually known.
 pub async fn Connection::request_payload(
   self : Connection,
   type_name : String,
   body : String,
   timeout_ms : Int32,
 ) -> @protocol.Payload raise @types.NacosError {
-  if self.closed.val {
-    raise @types.NacosError::Closed
+  let link = self.core.await_link(timeout_ms)
+  let result : Result[@protocol.Payload, @types.NacosError] = Ok(
+    unary_call(link.channel, type_name, body, self.core.headers.val, timeout_ms),
+  ) catch {
+    err => Err(err)
   }
-  unary_call(self.channel, type_name, body, self.headers, timeout_ms)
+  match result {
+    Ok(payload) => payload
+    Err(err) => {
+      // Nudge the supervisor to look at the link; it decides whether the pump
+      // is actually gone. A failed call on a healthy connection (a timeout on
+      // a slow server) must not tear the connection down.
+      self.core.wake.signal()
+      raise err
+    }
+  }
 }
 
 ///|
@@ -278,8 +413,7 @@ pub async fn Connection::request(
 }
 
 ///|
-/// The next server push, or `None` when the stream ends or nothing arrives
-/// within `timeout_ms`.
+/// The next server push, or `None` when nothing arrives within `timeout_ms`.
 ///
 /// Pushes are unsolicited, so a timeout is the normal case for an idle client —
 /// it is not an error.
@@ -287,50 +421,122 @@ pub async fn Connection::next_push(
   self : Connection,
   timeout_ms : Int32,
 ) -> @protocol.Payload? raise @types.NacosError {
-  if self.closed.val {
+  if self.core.closed.val {
     raise @types.NacosError::Closed
   }
-  let received : Bytes?? = @async.with_timeout_opt(timeout_ms, () => {
-    self.stream.recv()
+  // Control messages never reach this queue: the dispatcher answers them
+  // itself, because a client that only reads configs still has to answer the
+  // server's liveness probes.
+  let received : @protocol.Payload? = @async.with_timeout_opt(timeout_ms, () => {
+    self.core.pushes.get()
   }) catch {
     _ => None
   }
   match received {
-    Some(Some(bytes)) => Some(decode_payload(bytes, "server push"))
-    _ => None
+    Some(payload) => Some(payload)
+    None =>
+      if self.core.closed.val {
+        raise @types.NacosError::Closed
+      } else {
+        None
+      }
   }
 }
 
 ///|
 pub fn Connection::connection_id(self : Connection) -> String {
-  self.connection_id
+  match self.core.link.val {
+    Some(link) => link.connection_id
+    None => ""
+  }
+}
+
+///|
+/// The server currently in use, e.g. `10.0.0.7:8848`; empty while disconnected.
+///
+/// Worth reading on a cluster: after a failover this is the only way to tell
+/// which node the client ended up on.
+pub fn Connection::current_server(self : Connection) -> String {
+  match self.core.link.val {
+    Some(link) => link.addr.to_string()
+    None => ""
+  }
+}
+
+///|
+/// How many times this client has successfully connected.
+///
+/// Starts at 1 and rises on every reconnect. Anything the client told the
+/// server — config subscriptions above all — is scoped to *one* connection and
+/// is gone once this number moves, which is how the config layer knows it has
+/// to re-register. See `ConfigService::resubscribe_all`.
+pub fn Connection::generation(self : Connection) -> Int32 {
+  self.core.generation.val
+}
+
+///|
+/// Consecutive failed reconnect attempts; 0 while connected or after a success.
+///
+/// A number that keeps climbing is the difference between "the server blinked"
+/// and "the address is wrong", and it is the cheapest way to tell them apart
+/// from a health endpoint.
+pub fn Connection::consecutive_failures(self : Connection) -> Int32 {
+  self.core.consecutive_failures.val
+}
+
+///|
+/// Why the last reconnect attempt failed; empty if none has.
+///
+/// A client that cannot reconnect is otherwise inaudible — the supervisor
+/// retries forever and there is no caller to throw at — so this is the one place
+/// the reason survives.
+pub fn Connection::last_reconnect_error(self : Connection) -> String {
+  self.core.last_reconnect_error.val
+}
+
+///|
+/// Whether the client is connected right now, as opposed to mid-reconnect.
+pub fn Connection::is_connected(self : Connection) -> Bool {
+  !self.core.closed.val && self.core.link.val is Some(_)
 }
 
 ///|
 /// Tear the connection down. Idempotent: a second call is a no-op rather than a
 /// double close on an already-released socket.
 ///
-/// What this does **not** do is unblock the read pump. Verified against
-/// `moonbitlang/async` 0.22.5: `Tcp::close` → `IoHandle::close` detaches the fd
-/// from the event loop and closes it, but never wakes the coroutine parked on
-/// that read, so the pump stays parked until the *peer* closes the connection.
-/// Cancelling the pump first only marks it cancelled — it does not interrupt a
-/// read already in flight either.
+/// Background tasks are cancelled explicitly rather than left to notice the
+/// flag. The supervisor can be asleep for the full backoff cap, and a task group
+/// cannot return while one of its tasks is parked — see `docs/DESIGN.md` §9.1.
 ///
-/// The practical consequence: after `close()` this client stops accepting work
-/// and holds no fd, but an enclosing `with_task_group` will not return while the
-/// server keeps the connection open. See `docs/DESIGN.md` §9.1 for how callers are
-/// expected to structure shutdown.
+/// What this still does **not** do is unblock a read already in flight on the
+/// socket. Verified against `moonbitlang/async` 0.22.5: `Tcp::close` →
+/// `IoHandle::close` detaches the fd from the event loop and closes it, but
+/// never wakes the coroutine parked on that read, so it stays parked until the
+/// *peer* closes. The practical consequence: after `close()` this client stops
+/// accepting work and holds no fd, but an enclosing `with_task_group` will not
+/// return while the server keeps the connection open.
 pub fn Connection::close(self : Connection) -> Unit {
-  if self.closed.val {
+  if self.core.closed.val {
     return
   }
-  self.closed.val = true
-  self.pump.cancel()
-  self.channel.close()
+  self.core.closed.val = true
+  for task in self.core.tasks.val {
+    task.cancel()
+  }
+  match self.core.link.val {
+    Some(link) => {
+      link.pump.cancel()
+      link.channel.close()
+      self.core.link.val = None
+    }
+    None => ()
+  }
+  // Wake anything parked on `await_link` or `next_push` so it sees `closed`
+  // rather than waiting out its timeout.
+  self.core.wake.broadcast()
 }
 
 ///|
 pub fn Connection::is_closed(self : Connection) -> Bool {
-  self.closed.val
+  self.core.closed.val
 }

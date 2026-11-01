@@ -33,22 +33,27 @@ pub type NacosError = @types.NacosError
 pub struct NacosClient {
   connection : @transport.Connection
   config : @config.ConfigService
-  addr : @types.ServerAddr
 }
 
 ///|
 /// Connect and complete the Nacos handshake.
 ///
-/// `server_addr` is the **HTTP** address as you would type it in a browser —
-/// `127.0.0.1:8848`. The gRPC port is derived by adding 1000; passing the gRPC
-/// port here would make the client dial the wrong one.
+/// `server_addr` is one **HTTP** address as you would type it in a browser —
+/// `127.0.0.1:8848` — or several separated by commas for a cluster. The gRPC
+/// port is derived by adding 1000; passing a gRPC port here would make the
+/// client dial the wrong one.
+///
+/// With several addresses the client connects to the first that answers and
+/// moves to the next on each reconnect, so a node that stays down is skipped
+/// rather than hammered.
 ///
 /// `username`/`password` are optional because Nacos commonly runs with auth
 /// disabled. When given, they are exchanged over the HTTP login endpoint for a
-/// token, and that token is attached to every gRPC request. A rejected login is
-/// an error rather than a silent downgrade to anonymous: on a server that
-/// requires auth, an anonymous connection would succeed at the handshake and
-/// then fail every read.
+/// token, and that token is attached to every gRPC request — including after a
+/// reconnect, where it is fetched again because the old one may have expired.
+/// A rejected login is an error rather than a silent downgrade to anonymous: on
+/// a server that requires auth, an anonymous connection would succeed at the
+/// handshake and then fail every read.
 pub async fn[G] NacosClient::connect(
   group : @async.TaskGroup[G],
   server_addr~ : String,
@@ -56,40 +61,38 @@ pub async fn[G] NacosClient::connect(
   password? : String,
   namespace_id? : String,
 ) -> NacosClient raise @types.NacosError {
-  let addr = @types.ServerAddr::parse(server_addr)
-  let mut options = @types.NacosOptions::new([addr])
+  let servers : Array[@types.ServerAddr] = []
+  for item in server_addr.split(",") {
+    let text = item.trim().to_owned()
+    if text != "" {
+      servers.push(@types.ServerAddr::parse(text))
+    }
+  }
+  if servers.is_empty() {
+    raise @types.NacosError::Transport("empty server address")
+  }
+  let mut options = @types.NacosOptions::new(servers)
   match namespace_id {
     Some(ns) => options = options.with_namespace(ns)
     None => ()
   }
-  let headers : Map[String, String] = Map([])
   match (username, password) {
-    (Some(user), Some(secret)) => {
-      options = options.with_auth(user, secret)
-      let session = @auth.login(
-        addr.http_base(options.context_path),
-        user,
-        secret,
-      )
-      if session.access_token != "" {
-        // The name Nacos reads on the server side; it is not an HTTP header,
-        // it rides in `Payload.metadata.headers`.
-        headers["accessToken"] = session.access_token
-      }
-    }
+    (Some(user), Some(secret)) => options = options.with_auth(user, secret)
     (None, None) => ()
     _ =>
       raise @types.NacosError::Auth(
         "username and password must be given together",
       )
   }
-  let connection = @transport.Connection::connect(addr, options, group, headers)
+  // Login happens inside the transport, not here: the token has to be renewed
+  // on every reconnect, and only the transport knows when that is.
+  let connection = @transport.Connection::connect(options, group)
   let config = @config.ConfigService::new(
     connection,
     options.namespace_id,
     options.request_timeout_ms,
   )
-  { connection, config, addr, }
+  { connection, config, }
 }
 
 ///|
@@ -99,9 +102,44 @@ pub fn NacosClient::config(self : NacosClient) -> ConfigClient {
 }
 
 ///|
-/// The address this client dialled, for logs.
+/// The server this client is talking to right now, for logs.
+///
+/// Empty while a reconnect is in progress. In a cluster this is the only way to
+/// see which node the failover landed on.
 pub fn NacosClient::server_addr(self : NacosClient) -> String {
-  self.addr.to_string()
+  self.connection.current_server()
+}
+
+///|
+/// Whether a connection is established at this instant.
+///
+/// `false` does not mean the client is broken: it reconnects on its own, and
+/// requests made while disconnected wait for the link to come back rather than
+/// failing immediately. Useful for health endpoints.
+pub fn NacosClient::is_connected(self : NacosClient) -> Bool {
+  self.connection.is_connected()
+}
+
+///|
+/// How many times this client has connected. Rises on every reconnect.
+pub fn NacosClient::generation(self : NacosClient) -> Int32 {
+  self.connection.generation()
+}
+
+///|
+/// Consecutive failed reconnect attempts; 0 while connected.
+///
+/// Pair this with `last_reconnect_error` for a health endpoint: a client that
+/// failed once and recovered is healthy, one that has failed forty times is not,
+/// and `is_connected` cannot tell them apart while both are down.
+pub fn NacosClient::consecutive_failures(self : NacosClient) -> Int32 {
+  self.connection.consecutive_failures()
+}
+
+///|
+/// The reason the last reconnect attempt failed, or `""` if none has.
+pub fn NacosClient::last_reconnect_error(self : NacosClient) -> String {
+  self.connection.last_reconnect_error()
 }
 
 ///|

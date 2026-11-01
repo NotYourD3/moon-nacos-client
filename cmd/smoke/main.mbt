@@ -38,7 +38,7 @@ async fn main {
   )
   eprintln(describe_login(addr.http_base(options.context_path)))
   @async.with_task_group(group => {
-    let conn = @transport.Connection::connect(addr, options, group, Map([])) catch {
+    let conn = @transport.Connection::connect(options, group) catch {
       err => {
         eprintln("connect : FAILED — " + err.to_string())
         return

@@ -30,12 +30,15 @@ pub async fn ConfigClient::unsubscribe(Self, @types.ConfigKey) -> Bool raise @ty
 pub struct NacosClient {
   connection : @transport.Connection
   config : @config.ConfigService
-  addr : @types.ServerAddr
 }
 pub fn NacosClient::close(Self) -> Unit
 pub fn NacosClient::config(Self) -> ConfigClient
 pub async fn[G] NacosClient::connect(@async.TaskGroup[G], server_addr~ : String, username? : String, password? : String, namespace_id? : String) -> Self raise @types.NacosError
+pub fn NacosClient::consecutive_failures(Self) -> Int32
+pub fn NacosClient::generation(Self) -> Int32
 pub fn NacosClient::is_closed(Self) -> Bool
+pub fn NacosClient::is_connected(Self) -> Bool
+pub fn NacosClient::last_reconnect_error(Self) -> String
 pub fn NacosClient::server_addr(Self) -> String
 
 // Type aliases
