@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn client_detection_response_body(String) -> String
+
 pub fn config_batch_listen_body(String, Bool, Array[ConfigListenItem]) -> String
 
 pub fn config_publish_body(String, @types.ConfigKey, String, String) -> String
@@ -15,9 +17,15 @@ pub fn config_query_body(String, @types.ConfigKey, String, String) -> String
 
 pub fn config_remove_body(String, @types.ConfigKey, String) -> String
 
+pub fn connect_reset_response_body(String) -> String
+
 pub fn connection_setup_body(String, String, String, Map[String, String], Map[String, Bool]?) -> String
 
+pub fn health_check_body(String) -> String
+
 pub fn is_config_change_notify(String) -> Bool
+
+pub fn is_control_message(String) -> Bool
 
 pub fn json_bool_map(Map[String, Bool]) -> String
 
@@ -31,13 +39,19 @@ pub fn parse_config_change_notify(String) -> @types.ConfigKey? raise @types.Naco
 
 pub fn parse_config_query_response(ResponseMeta, String) -> @types.ConfigValue? raise @types.NacosError
 
+pub fn parse_connect_reset(String) -> ConnectResetHint raise @types.NacosError
+
 pub fn parse_response_meta(String) -> ResponseMeta raise @types.NacosError
 
 pub fn parse_server_check(String) -> ServerCheckInfo raise @types.NacosError
 
 pub fn parse_setup_ack(String) -> Unit raise @types.NacosError
 
+pub fn request_id_of(String) -> String raise @types.NacosError
+
 pub fn server_check_body(String) -> String
+
+pub let server_keep_alive_ms : Int32
 
 // Errors
 
@@ -52,6 +66,12 @@ pub fn AnyBody::encode(Self) -> Bytes
 pub(all) struct ConfigListenItem {
   key : @types.ConfigKey
   md5 : String
+}
+
+pub(all) struct ConnectResetHint {
+  connection_id : String
+  server_host : String
+  server_port : Int32
 }
 
 pub(all) struct Metadata {

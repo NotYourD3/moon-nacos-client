@@ -1,0 +1,73 @@
+///|
+test "health check body needs nothing but the request id" {
+  let body = parse_body(health_check_body("r-1"))
+  assert_eq(json_field_string(body, "requestId"), "r-1")
+  assert_true(json_field(body, "headers") is Some(_))
+}
+
+///|
+test "control responses echo the request id and report 200" {
+  for
+    response in [
+      client_detection_response_body("abc"),
+      connect_reset_response_body("abc"),
+    ] {
+    let body = parse_body(response)
+    // Echoing matters: the server matches the answer to the request it sent,
+    // and an invented id is dropped on the floor.
+    assert_eq(json_field_string(body, "requestId"), "abc")
+    assert_eq(json_field_int(body, "resultCode"), 200)
+  }
+}
+
+///|
+test "a reset with no preference yields an empty host, not an error" {
+  let hint = parse_connect_reset(
+    "{\"connectionId\":\"c1\",\"requestId\":\"r1\"}",
+  )
+  assert_eq(hint.connection_id, "c1")
+  assert_eq(hint.server_host, "")
+  assert_eq(hint.server_port, 0)
+}
+
+///|
+test "a reset can name the server to switch to" {
+  let hint = parse_connect_reset(
+    "{\"connectionId\":\"c1\",\"serverIp\":\"10.0.0.7\",\"serverPort\":\"8848\",\"requestId\":\"r1\"}",
+  )
+  assert_eq(hint.server_host, "10.0.0.7")
+  assert_eq(hint.server_port, 8848)
+}
+
+///|
+test "a numeric serverPort is accepted, a broken one becomes no preference" {
+  // The Java field is a String, so a well-behaved server sends a string — but
+  // treating a number as "no hint" would silently send us back to the same
+  // server the reset was trying to move us off.
+  let numeric = parse_connect_reset("{\"serverIp\":\"a\",\"serverPort\":8848}")
+  assert_eq(numeric.server_port, 8848)
+
+  let broken = parse_connect_reset("{\"serverIp\":\"a\",\"serverPort\":\"\"}")
+  assert_eq(broken.server_port, 0)
+
+  let out_of_range = parse_connect_reset(
+    "{\"serverIp\":\"a\",\"serverPort\":\"70000\"}",
+  )
+  assert_eq(out_of_range.server_port, 0)
+}
+
+///|
+test "control messages are recognised and business pushes are not" {
+  assert_true(is_control_message("ClientDetectionRequest"))
+  assert_true(is_control_message("ConnectResetRequest"))
+  assert_true(is_control_message("SetupAckRequest"))
+  // Both of these ride the same stream and must reach the caller.
+  assert_false(is_control_message("ConfigChangeNotifyRequest"))
+  assert_false(is_control_message("NamingPushRequest"))
+}
+
+///|
+test "request_id_of reads the echoed id" {
+  assert_eq(request_id_of("{\"requestId\":\"r9\"}"), "r9")
+  assert_eq(request_id_of("{}"), "")
+}

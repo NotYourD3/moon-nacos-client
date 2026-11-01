@@ -11,5 +11,6 @@ import {
   "moonbitstack/moonrpc/proto",
   "NotYourD3/moon-nacos-client/types",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
 }
