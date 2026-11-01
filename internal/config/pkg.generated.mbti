@@ -37,6 +37,8 @@ pub struct ConfigService {
   request_timeout_ms : Int32
   snapshot : ConfigSnapshot
   listeners : ConfigListenRegistry
+  listened_generation : @ref.Ref[Int32]
+  restored_changes : PendingChanges
 }
 pub async fn ConfigService::get_config(Self, @types.ConfigKey) -> @types.ConfigValue? raise @types.NacosError
 pub fn ConfigService::new(@transport.Connection, String, Int32) -> Self
@@ -63,6 +65,14 @@ pub(all) struct ConfigSubscription {
   key : @types.ConfigKey
   last_md5 : @ref.Ref[String]
 }
+
+pub(all) struct PendingChanges {
+  items : @ref.Ref[Array[@types.ConfigKey]]
+}
+pub fn PendingChanges::new() -> Self
+pub fn PendingChanges::pop(Self) -> @types.ConfigKey?
+pub fn PendingChanges::push(Self, @types.ConfigKey) -> Unit
+pub fn PendingChanges::size(Self) -> Int32
 
 pub(all) struct SnapshotEntry {
   key : @types.ConfigKey

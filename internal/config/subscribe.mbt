@@ -19,6 +19,10 @@ pub async fn ConfigService::subscribe(
   self : ConfigService,
   key : @types.ConfigKey,
 ) -> Array[@types.ConfigKey] raise @types.NacosError {
+  // A reconnect since the last call means the server forgot everything; put it
+  // back before adding to the list, or the new key would be the only one the
+  // server knows about.
+  self.restore_listeners()
   let resolved = self.resolve(key)
   let known_md5 = match self.snapshot.get(resolved) {
     Some(value) => value.md5
@@ -28,7 +32,10 @@ pub async fn ConfigService::subscribe(
   let items : Array[@protocol.ConfigListenItem] = [
     { key: resolved, md5: self.listeners.md5_of(resolved), },
   ]
-  self.send_listen(items, true)
+  let changed = self.send_listen(items, true)
+  // Registration succeeded, so the server now agrees with this generation.
+  self.listened_generation.val = self.connection.generation()
+  changed
 }
 
 ///|
@@ -55,17 +62,53 @@ pub async fn ConfigService::unsubscribe(
 ///|
 /// Re-register every subscription in one round trip.
 ///
-/// Needed after a reconnect: registrations live on the connection, and a new
-/// connection starts with none. Returns the keys that changed while we were
-/// away — those are the ones a caller must re-read, and the only place a change
-/// can be missed entirely if it is dropped.
+/// Called automatically before any operation that touches the listen state
+/// (`subscribe`, `unsubscribe`, `next_change`), because a reconnect silently
+/// empties the server's copy of this table. Exposed as well so a caller can
+/// force the check at a moment of its own choosing.
+///
+/// Returns the keys that changed while we were away — those are the ones a
+/// caller must re-read, and the only place a change can be missed entirely if
+/// it is dropped. `next_change` reports them first, so a loop that keeps
+/// reading changes does not need to look at this return value separately.
 pub async fn ConfigService::resubscribe_all(
   self : ConfigService,
 ) -> Array[@types.ConfigKey] raise @types.NacosError {
   if self.listeners.size() == 0 {
+    self.listened_generation.val = self.connection.generation()
     return []
   }
-  self.send_listen(self.listeners.items(), true)
+  let changed = self.send_listen(self.listeners.items(), true)
+  self.listened_generation.val = self.connection.generation()
+  // Keep the changes reachable for `next_change` even if this call was made by
+  // the restore path rather than by the caller.
+  for key in changed {
+    self.restored_changes.push(key)
+  }
+  changed
+}
+
+///|
+/// Re-register the listeners if the connection they belong to is gone.
+///
+/// The check is a generation comparison, so on the steady path this costs
+/// nothing. A failure is swallowed rather than raised: this runs inside other
+/// operations, and the caller should see the failure of the operation it
+/// actually asked for — not a background repair it never requested. The
+/// generation stays stale on failure, so the next call tries again.
+async fn ConfigService::restore_listeners(self : ConfigService) -> Unit noraise {
+  let generation = self.connection.generation()
+  if generation == self.listened_generation.val {
+    return
+  }
+  if self.listeners.size() == 0 {
+    self.listened_generation.val = generation
+    return
+  }
+  // Failure — and cancellation — leave the generation stale, so the next call
+  // simply tries again. Re-registering is idempotent on the server, so a
+  // half-finished attempt is not a state anyone has to clean up.
+  let _ = self.resubscribe_all() catch { _ => [] }
 }
 
 ///|
@@ -115,10 +158,22 @@ async fn ConfigService::send_listen(
 ///
 /// Only one reader may call this at a time: they all share one stream, and two
 /// readers would take a notification each and neither would see both.
+///
+/// Changes that happened while the client was disconnected are reported first.
+/// They are not pushes and never will be — the server only pushes to connections
+/// that were listening at the time — so the client recovers them by comparing
+/// md5s when it re-registers, and hands them to the caller here.
 pub async fn ConfigService::next_change(
   self : ConfigService,
   timeout_ms : Int32,
 ) -> @types.ConfigKey? raise @types.NacosError {
+  if self.restored_changes.pop() is Some(key) {
+    return Some(key)
+  }
+  self.restore_listeners()
+  if self.restored_changes.pop() is Some(key) {
+    return Some(key)
+  }
   let pushed = self.connection.next_push(timeout_ms)
   match pushed {
     None => None

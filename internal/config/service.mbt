@@ -32,6 +32,19 @@ pub struct ConfigService {
   /// can keep the recorded md5 in step with what the server just told us — see
   /// `ConfigListenRegistry::set_md5`.
   listeners : ConfigListenRegistry
+  /// The connection generation the listeners are registered against.
+  ///
+  /// Server-side listening is per connection: when the link is rebuilt the
+  /// server has never heard of these keys. Comparing this against the
+  /// connection's current generation is how the next operation notices — see
+  /// `ConfigService::restore_listeners`.
+  listened_generation : Ref[Int32]
+  /// Keys the server reported as changed when the listeners were restored.
+  ///
+  /// Drained by `next_change` before it reads the push stream. Without it the
+  /// changes that happened during the outage would only be noticed on the
+  /// *next* change, which for a config nobody touches again means never.
+  restored_changes : PendingChanges
 }
 
 ///|
@@ -46,6 +59,11 @@ pub fn ConfigService::new(
     request_timeout_ms,
     snapshot: ConfigSnapshot::new(),
     listeners: ConfigListenRegistry::new(),
+    // Zero is not a generation any connection has: the first operation on a
+    // service with listeners therefore re-registers, which is the right
+    // default for a service created after the connection came up.
+    listened_generation: Ref(-1),
+    restored_changes: PendingChanges::new(),
   }
 }
 
