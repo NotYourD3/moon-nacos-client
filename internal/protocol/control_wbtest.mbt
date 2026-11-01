@@ -71,3 +71,34 @@ test "request_id_of reads the echoed id" {
   assert_eq(request_id_of("{\"requestId\":\"r9\"}"), "r9")
   assert_eq(request_id_of("{}"), "")
 }
+
+///|
+test "a config change notification expects an ack" {
+  // Found the hard way against a live server: without this reply Nacos logs
+  // `Push fail`, re-queues the notification and redelivers it on a widening
+  // interval. The client sees one change three times and cannot tell why.
+  assert_eq(
+    response_type_for("ConfigChangeNotifyRequest"),
+    Some("ConfigChangeNotifyResponse"),
+  )
+  assert_eq(
+    response_type_for("ClientDetectionRequest"),
+    Some("ClientDetectionResponse"),
+  )
+  assert_eq(
+    response_type_for("ConnectResetRequest"),
+    Some("ConnectResetResponse"),
+  )
+  // A push nobody asked to acknowledge must not be answered: inventing a
+  // response type for it would send the server a message it cannot route.
+  assert_true(response_type_for("NamingPushRequest") is None)
+  assert_true(response_type_for("Garbage") is None)
+}
+
+///|
+test "every acknowledgement carries the same success envelope" {
+  let body = parse_body(acknowledgement_body("r-7"))
+  assert_eq(json_field_string(body, "requestId"), "r-7")
+  assert_eq(json_field_int(body, "resultCode"), 200)
+  assert_eq(json_field_int(body, "errorCode"), 0)
+}

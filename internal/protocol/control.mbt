@@ -52,6 +52,37 @@ fn control_response_body(request_id : String) -> String {
 }
 
 ///|
+/// The name of the acknowledgement a server-started request expects, or `None`
+/// for a push that expects silence.
+///
+/// This is not optional politeness. Nacos queues a push per client and waits for
+/// the reply; when none arrives it logs `Push fail` and puts the notification
+/// back, retrying on a widening interval. A client that treats every push as
+/// fire-and-forget therefore receives each change several times — and the
+/// server keeps a growing retry queue for a change that was delivered all along.
+///
+/// Config change notifications are the case that matters here, and they are easy
+/// to miss precisely because they *do* carry data we want: the handler has to
+/// answer and deliver.
+pub fn response_type_for(request_type : String) -> String? {
+  match request_type {
+    "ClientDetectionRequest" => Some("ClientDetectionResponse")
+    "ConnectResetRequest" => Some("ConnectResetResponse")
+    "ConfigChangeNotifyRequest" => Some("ConfigChangeNotifyResponse")
+    _ => None
+  }
+}
+
+///|
+/// The body of any acknowledgement: success, echoed request id, nothing else.
+///
+/// Every server-started request has the same reply shape, so the transport does
+/// not need to know which one it is answering.
+pub fn acknowledgement_body(request_id : String) -> String {
+  control_response_body(request_id)
+}
+
+///|
 /// Body of a `ClientDetectionResponse`.
 pub fn client_detection_response_body(request_id : String) -> String {
   control_response_body(request_id)
@@ -63,6 +94,15 @@ pub fn client_detection_response_body(request_id : String) -> String {
 /// Sent **before** dropping the connection, not after: the server is waiting
 /// for it to decide whether the client honoured the reset or simply vanished.
 pub fn connect_reset_response_body(request_id : String) -> String {
+  control_response_body(request_id)
+}
+
+///|
+/// Body of a `ConfigChangeNotifyResponse`.
+///
+/// Carries no content — the notification never did. Its entire job is to stop
+/// the server retrying.
+pub fn config_change_response_body(request_id : String) -> String {
   control_response_body(request_id)
 }
 

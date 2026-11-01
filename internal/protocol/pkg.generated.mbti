@@ -7,9 +7,13 @@ import {
 }
 
 // Values
+pub fn acknowledgement_body(String) -> String
+
 pub fn client_detection_response_body(String) -> String
 
 pub fn config_batch_listen_body(String, Bool, Array[ConfigListenItem]) -> String
+
+pub fn config_change_response_body(String) -> String
 
 pub fn config_publish_body(String, @types.ConfigKey, String, String) -> String
 
@@ -48,6 +52,8 @@ pub fn parse_server_check(String) -> ServerCheckInfo raise @types.NacosError
 pub fn parse_setup_ack(String) -> Unit raise @types.NacosError
 
 pub fn request_id_of(String) -> String raise @types.NacosError
+
+pub fn response_type_for(String) -> String?
 
 pub fn server_check_body(String) -> String
 
