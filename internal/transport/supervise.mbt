@@ -240,11 +240,18 @@ async fn handle_push(core : Core, link : Link, bytes : Bytes) -> Unit {
             @protocol.acknowledgement_body(request_id),
           )
         }
-        // A push that expects no reply — a naming push, once P3 exists.
+        // A push that expects no reply at all. Nothing in the 2.x protocol is
+        // like that today — config and instance notifications both want an ack
+        // — but the dispatcher must not assume it.
         None => ()
       }
       if @protocol.is_control_message(type_name) {
         handle_control(core, link, body, type_name)
+      } else if @protocol.is_naming_push(type_name) {
+        // Instance pushes go to their own queue: the config consumer filters
+        // on its own type and would throw these away, and the naming consumer
+        // never looks at the config queue.
+        let _ = core.naming_pushes.try_put(payload) catch { _ => false }
       } else {
         // Business pushes are queued for `next_push`. `try_put` cannot block
         // here: this task also owns acknowledging pushes, and blocking on a

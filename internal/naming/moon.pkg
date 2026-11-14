@@ -1,0 +1,16 @@
+// The naming package: registration, queries and instance subscriptions.
+//
+// Same split as the config centre, for the same reason: reads are
+// request/response and can happen at any time, while **both** registrations and
+// subscriptions are state the server holds *per connection* and forgets when the
+// socket dies. So this package keeps a local record of what it told the server,
+// and replays it after a reconnect.
+
+import {
+  "NotYourD3/moon-nacos-client/types",
+  "NotYourD3/moon-nacos-client/internal/protocol",
+  "NotYourD3/moon-nacos-client/internal/transport",
+  "moonbitlang/async",
+}
+
+supported_targets = "native"

@@ -35,6 +35,7 @@ pub fn Connection::generation(Self) -> Int32
 pub fn Connection::is_closed(Self) -> Bool
 pub fn Connection::is_connected(Self) -> Bool
 pub fn Connection::last_reconnect_error(Self) -> String
+pub async fn Connection::next_naming_push(Self, Int32) -> @protocol.Payload? raise @types.NacosError
 pub async fn Connection::next_push(Self, Int32) -> @protocol.Payload? raise @types.NacosError
 pub async fn Connection::request(Self, String, String, Int32) -> @protocol.ResponseMeta raise @types.NacosError
 pub async fn Connection::request_payload(Self, String, String, Int32) -> @protocol.Payload raise @types.NacosError

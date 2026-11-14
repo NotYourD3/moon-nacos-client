@@ -427,37 +427,46 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 
 ### 7.1 API 与语义
 
-- `register_instance` / `deregister_instance`：注册/注销实例；`ephemeral=true` 时随机连接断开由服务端清理、重连后 redo。
-- `get_all_instances`：返回该服务全部实例（可按 group、clusters 过滤）。
-- `select_instances`：`healthy=true` 时只返回健康实例（并可叠加 enabled 过滤）。
-- `select_one_healthy_instance`：在健康且 `enabled && weight>0` 的实例中**加权随机**选一个；无可用返回 `None`。
-- `subscribe`：订阅服务实例列表；推送变更时回调 `Array[Instance]`；推空保护见 §7.3。
+门面是 `NacosClient::naming()` 返回的 `NamingClient`，状态在
+`internal/naming/{service,registry,select}.mbt`。
+
+- `register_instance` / `deregister_instance`：注册/注销实例；`ephemeral=true` 时连接断开由服务端清理，重连后由 `restore` 重放。
+- `get_all_instances` / `get_all_instances_in`：返回实例列表，可按 `clusters`、`healthy_only` 过滤。
+- `select_instances` / `select_one`：前者过滤 `healthy && enabled && weight>0`，后者按权重取一个，无可用返回 `None`。
+- `subscribe` / `unsubscribe`：`subscribe` **返回当前实例列表**作为订阅者的初始值，推送由 `next_instance_change` 拉取；推空保护见 §7.3。
+- `replay_all`：显式重放全部注册与订阅，失败会抛出；正常路径由 `restore` 按 generation 自动完成且吞掉失败。
 
 ### 7.2 实例模型规则
 
 - `ephemeral` 默认 `true`；持久实例由服务端健康检查维护，生命周期不绑连接。
 - `weight` 默认 1.0；`weight<=0` 视为不参与负载均衡。
 - `metadata` 原样透传（用于按版本/zone 等自定义路由，首版不做规则引擎）。
-- `cluster_name` 默认 `"DEFAULT"`。
+- `cluster_name` 默认 `""`（等价于服务端的 DEFAULT cluster）；`instance_id` 由服务端分配，客户端不编造。
 
 ### 7.3 本地服务视图与推空保护
 
-- 订阅后维护 `service → last known instances`。
-- **推空保护**：收到空列表时，默认**忽略**（保留上次非空视图）并记告警；可通过 `allow_empty=true` 关闭保护。
-- 视图是「最后已知」，非权威；重连后重新拉取。
+- 订阅后维护 `service → last known instances`，键是 `namespace@@group@@service`：`ServiceKey::to_string` 会丢掉 namespace，不能直接拿来当键。
+- **推空保护**：收到空列表时保留上次非空视图，并在 `ServiceChange::empty_push_ignored` 上置位，由调用方决定是否采信；没有 `allow_empty` 开关。
+- 视图是「最后已知」，非权威。重连后的 `replay()` 用重订阅应答里的列表刷新视图，避免把断线期间已被服务端清掉的 ephemeral 地址继续发出去。
 
 ### 7.4 负载均衡规则
 
-- 加权随机：`P(i) = weight_i / Σweight`；候选集先过滤 `healthy && enabled && weight>0`。
-- 随机源可注入（测试用确定性序列）。
+- 加权随机：`P(i) = weight_i / Σweight`；候选集先过滤 `healthy && enabled && weight>0`，服务端 `healthyOnly=true` 并不过滤 disabled 与零权重实例。
+- `weighted_pick(candidates, roll)` 是纯函数，`roll` 由调用方给（测试可固定）；`select_one` 用毫秒时钟取 roll，只要求多进程不同步，不追求密码学随机。
 
 ### 7.5 P3 验收标准
 
-- [ ] 注册实例后，另一个 `NamingClient` 能立即 `get_all_instances` 看到。
-- [ ] 停掉一个实例，健康实例列表在预期时间内更新（含推送）。
-- [ ] `select_one_healthy_instance` 在固定权重/随机种子下分布可验；全部不健康返回 `None`。
-- [ ] 推空保护生效（空推送不清空视图）。
-- [ ] 重连后实例自动重注册、订阅自动恢复。
+- [x] 注册实例后，另一个连接能 `get_all_instances` 看到。
+- [x] 实例增减后列表在预期时间内更新（含推送），并用独立查询核对。
+- [x] `weighted_pick` 在固定 roll 下分区可验；全部不可选返回 `None`。
+- [x] 推空保护生效（空推送保留视图并置 `empty_push_ignored`）。
+- [x] 重连后实例自动重注册、订阅自动恢复。
+
+真机记录（Nacos 2.4.3 standalone）：
+
+- `cmd/discovery`：查询 1 个实例 → 另一连接注册后收到 2 个实例的推送 → 注销后收到 1 个实例的推送，独立查询同为 1 个。
+- `cmd/naming_reconnect`：杀掉服务端 → `link lost`、`instances=0`、`failures=1` → 重启后 `generation 1 → 2`、`failures=0`、实例回到 2 个，并收到含两个实例的推送（注册与订阅都已重放）。
+- 149 个用例无需服务端，覆盖协议编解码、注册表去重、加权选择、推空保护。
 
 ---
 
@@ -504,7 +513,7 @@ Metadata { type: string = 3, clientIp: string = 8, headers: map<string,string> =
 | 握手 | `ConnectionSetupRequest` / `SetupAckRequest` | bi-stream |
 | 错误 | `ErrorResponse` | `errorCode` + `message` |
 | 配置 | `ConfigQueryRequest` / `ConfigPublishRequest` / `ConfigRemoveRequest` / `ConfigChangeNotifyRequest` / `ConfigBatchListenRequest` | P2 |
-| 发现 | `InstanceRequest` / `ServiceQueryRequest` / `SubscribeServiceRequest` / `NamingPushRequest` | P3 |
+| 发现 | `InstanceRequest` / `ServiceQueryRequest` / `SubscribeServiceRequest` / `NotifySubscriberRequest`（及对应 `*Response`） | P3 |
 
 ### 8.6 两个「照源码也会读错」的行为（真机核对）
 
@@ -545,6 +554,41 @@ Nacos 推送配置变更后，**服务端在等一个 `ConfigChangeNotifyRespons
 
 `protocol::response_type_for()` 集中维护这张表，`handle_push` 在入队**之前**应答——
 顺序反了会让一个慢消费者把应答拖过服务端的重试期限，症状仍然是重复通知。
+
+### 8.9 命名推送只带 `serviceInfo`（真机发现的第四处）
+
+`NotifySubscriberRequest` 继承 `AbstractNamingRequest`，看上去推送会带
+`serviceName` / `groupName` / `namespace` 三个顶层字段。真机报文不是这样：服务端用
+`NotifySubscriberRequest.buildNotifySubscriberRequest(serviceInfo)` 构造，构造器**只设置**
+`serviceInfo`，其余字段为 null 且被 Jackson 省略：
+
+    {"headers":{},"requestId":"10",
+     "serviceInfo":{"name":"demo-service","groupName":"DEFAULT_GROUP","hosts":[...]},
+     "module":"naming"}
+
+按类定义去读顶层字段会得到空 key，每条推送都被丢掉，而且不报任何错。解析改从嵌套
+`serviceInfo` 取名字，顶层只作回退；`serviceInfo.name` 还可能是
+`groupName@@serviceName`（`getGroupedServiceName()`），两种都要认。namespace 两处都没有，
+由连接自身配置的 namespace 补齐——一条连接只属于一个 namespace。
+`NotifySubscriberResponse` 也必须回（§8.8 的规则），否则命名推送同样重投。
+
+### 8.10 一条连接对每个服务只能注册一个实例（服务端模型）
+
+真机上同一客户端注册两个端口到同一服务，第二次把第一次覆盖掉；注销第二个后服务直接变空。
+原因不在客户端：`AbstractClient` 用
+`ConcurrentHashMap<Service, InstancePublishInfo> publishers` 存注册，键是 `Service`，
+不含 ip/port。服务端 `naming-push.log` 里三次推送的 `originalSize` 依次是 1、1、0，
+正好对应「注册 → 覆盖 → 清空」。
+
+要得到多实例服务必须开多条连接（多个 client id），`cmd/discovery` 就是这么验证的。
+批量注册另有 `BatchInstancePublishInfo` / `BatchInstanceRequest`，本版不实现。
+
+### 8.11 订阅本身会推一次，且推送有合并延迟
+
+`SubscribeServiceRequest` 成功后服务端会立刻排一次推送任务，`naming-push.log` 的
+`all delay time` 约 500ms，任务还会合并。因此「一次写对应一条推送」在真机上不成立：
+写之后读到的第一条可能仍是订阅时的初始通知。示例 `cmd/discovery` 改为等待**目标状态**
+出现，并用一次独立查询核对，而不是数推送条数。
 
 ### HTTP 回退（拉伸项）
 
@@ -590,11 +634,11 @@ supervisor 可能正睡在 30s 的退避里，一个必须返回的 task group �
 
 ## 11. 测试策略
 
-- **单元/快照测试**：端口推导、requestId、超时、CAS 分支、LB 加权随机（固定种子）、推空保护、key 归一化。
-- **协议编解码测试**：用官方 proto 构造的 golden 报文做往返测试。
-- **集成测试**：`cmd/main` 跑通「连本地 Nacos → 注册实例 → 订阅 → 发布/监听配置」；CI 用 docker 起 Nacos（或在 README 标注需自备）。
-- **真机冒烟**：`cmd/smoke` 对着真实 Nacos 2.4.3 验证握手全链路（ServerCheck → bi-stream setup → unary → 推送流），输出走 stderr，配合 `timeout` 运行（原因见 §9.1）。已经跑通：`connectionId` 拿到、`ConfigQueryRequest` 返回 `resultCode=500 config data not exist`，即请求确实到达了服务端 handler。
-- **CI**：`moon fmt --check`、`moon check --target all`、`moon test --target all`（三平台）。
+- **单元/快照测试**：端口推导、requestId、超时、CAS 分支、命名请求字段、推送解析、注册表去重、加权选择（固定 roll）、推空保护、key 归一化。
+- **协议编解码测试**：字段级 golden 报文往返，逐字段对齐 `alibaba/nacos/api/.../naming/remote/{request,response}`。
+- **集成测试**：CI 不依赖外部 Nacos；真机示例需自备 2.4.3。`cmd/discovery` 跑命名闭环，`cmd/naming_reconnect` 跑断电重启。
+- **真机冒烟**：`cmd/smoke` 对着真实 Nacos 2.4.3 验证握手全链路（ServerCheck → bi-stream setup → unary → 推送流），输出走 stderr，配合 `timeout` 运行（原因见 §9.1）。
+- **CI**：`moon fmt --check`、`moon check`、`moon test`；矩阵 Linux + macOS（Windows 工具链安装脚本拒绝 MINGW64，见 workflow 注释）。当前 **149 个用例**全部通过。
 
 ---
 
@@ -605,7 +649,7 @@ supervisor 可能正睡在 30s 的退避里，一个必须返回的 task group �
 | M0  | 骨架（本文档 + 包结构 + CI） | `moon check` 绿              | 完成 |
 | M1  | **P1** 连接/鉴权/关联/重连 | P1 验收全过                     | 除自动重连外完成（§5.8） |
 | M2  | **P2** 配置中心        | P2 验收全过 + 示例可跑              | 完成（§6.5） |
-| M3  | **P3** 服务发现        | P3 验收全过 + 示例可跑              | 未开始 |
+| M3  | **P3** 服务发现        | P3 验收全过 + 示例可跑              | 完成（§7.5） |
 | M4  | 打磨                 | 文档、示例、发布 mooncakes.io、通过 CI | 未开始 |
 
 ---
@@ -618,7 +662,7 @@ supervisor 可能正睡在 30s 的退避里，一个必须返回的 task group �
 | Nacos proto 字段/类型名细节                       | 编解码错       | 实现前对照官方 proto 逐个核对                                                                          |
 | 服务端版本差异（2.x 各小版本）                          | 兼容性        | 首版锁定 2.x 主线，README 标注兼容范围                                                                   |
 | 集成测试依赖外部 Nacos                             | CI 不稳定     | CI 仅跑单测；集成测试本地/手动                                                                           |
-| 迭代内做不完 P1–P3                               | 交付风险       | P1/P2 优先；P3 的拉伸项可裁剪                                                                         |
+| ~~迭代内做不完 P1–P3~~                           | ~~交付风险~~   | ✅ 已消除：P1/P2/P3 均完成并真机验证；仅剩拉伸项与 mooncakes.io 发布                                      |
 
 ### 已定决策（v0.1 锁定）
 

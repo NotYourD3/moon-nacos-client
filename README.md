@@ -5,8 +5,8 @@
 [![MoonBit CI](https://github.com/NotYourD3/moon-nacos-client/actions/workflows/check.yml/badge.svg)](https://github.com/NotYourD3/moon-nacos-client/actions/workflows/check.yml)
 
 A **MoonBit client SDK for [Nacos](https://nacos.io)** — lets a MoonBit service use an
-existing Nacos deployment as its dynamic configuration centre. It speaks the official
-Nacos 2.x gRPC protocol over a long-lived connection; it is not another registry.
+existing Nacos deployment for dynamic configuration and service discovery. It speaks the
+official Nacos 2.x gRPC protocol over a long-lived connection; it is not another registry.
 
 ## Why
 
@@ -26,13 +26,14 @@ implement one.
 | P1 | gRPC long connection, address resolution, handshake, username/password login, request–response correlation | done |
 | P1 | Automatic reconnect: exponential backoff with jitter, server failover, liveness heartbeat, subscription restore | done |
 | P2 | Config: `get_config` / `publish_config` / `publish_config_cas` / `remove_config`, `subscribe` + push-driven change events, in-memory snapshot fallback | done |
-| P3 | Naming: register/deregister, `get_all_instances`, `select_instances`, weighted-random load balancing, instance push | not started |
+| P3 | Naming: register/deregister, `get_all_instances` / `select_instances` / `select_one`, weighted pick, instance pushes, empty-push guard, replay after reconnect | done |
 | — | Stretch: HTTP fallback transport, TLS, persistent instances, on-disk snapshot | not started |
 
-Verified against a live **Nacos 2.4.3** (standalone): the config round trip, the push path,
-and a full outage — server killed, restarted, client reconnected on its own and the
-subscription kept working. 117 tests run without a server; `cmd/example` and `cmd/reconnect`
-are the ones that need one.
+Verified against a live **Nacos 2.4.3** (standalone): the config round trip, the naming
+round trip (register → query → subscribe → two-instance push → deregister), and a full
+outage — server killed, restarted, client reconnected on its own and both the registration
+and the subscription came back. 149 tests run without a server; the `cmd/*` examples are
+the ones that need one.
 
 ## Quick start
 
@@ -76,6 +77,20 @@ answers and walks the list on each reconnect.
 supervising the link for as long as it lives — MoonBit has no unstructured spawn, so the
 group owns them.
 
+## Service discovery
+
+`client.naming()` exposes `register_instance` / `deregister_instance`,
+`get_all_instances`, `subscribe` (which **returns the current instance list** — the
+subscriber's initial value), `next_instance_change`, and `select_one` for a weighted
+pick over healthy, enabled, positive-weight instances. Registrations are ephemeral by
+default; both registrations and subscriptions are replayed after a reconnect, so an
+outage leaves the service neither invisible nor deaf.
+
+One Nacos 2.x constraint is worth knowing: **a connection can publish only one instance
+per service**. `AbstractClient` stores `Service → InstancePublishInfo`, so registering a
+second instance from the same client overwrites the first. To hold several instances of
+one service, open several `NacosClient` connections — `cmd/discovery` does exactly that.
+
 ## Reconnects
 
 Losing the server is not an error path you have to write. The client notices on its own and
@@ -97,7 +112,7 @@ Two things it deliberately does **not** do:
 - **Give up.** Retries continue with backoff capped at 30s for as long as the client lives.
   A client that outlives a server restart should not silently stop working.
 
-## Three behaviours worth knowing before you use it
+## Behaviours worth knowing before you use it
 
 These are properties of Nacos itself, not of this client, and each one is easy to get wrong
 in a way that only shows up in production.
@@ -125,16 +140,19 @@ create-if-missing primitive, because a read followed by a CAS is not atomic.
 ## Architecture
 
 ```
-moon.pkg, client.mbt     # public surface: NacosClient, ConfigClient
-types/                   # ConfigKey, ConfigValue, NacosOptions, NacosError
+moon.pkg, client.mbt     # public surface: NacosClient, ConfigClient, NamingClient
+types/                   # ConfigKey, ConfigValue, ServiceKey, Instance, NacosOptions, NacosError
 internal/
   protocol/              # Payload envelope (protobuf) + request/response JSON
   transport/             # connection, handshake, reconnect supervisor, heartbeat, dispatch
   auth/                  # HTTP login -> access token
   config/                # reads, writes, subscriptions, snapshot
+  naming/                # registrations, subscriptions, replay registry, weighted pick
 cmd/smoke/               # handshake check against a real server
 cmd/example/             # full config round trip against a real server
-cmd/reconnect/           # survives a server restart; watches generation and re-subscription
+cmd/reconnect/           # config side: survives a server restart
+cmd/discovery/           # naming round trip against a real server
+cmd/naming_reconnect/    # naming side: survives a server restart
 ```
 
 `metadata.type` on each payload names the request class, and the body is **JSON text**, not
@@ -163,10 +181,12 @@ The examples need a running server:
 ```bash
 startup.cmd -m standalone            # in the Nacos distribution
 timeout 60 moon run cmd/example
-timeout 400 moon run cmd/reconnect   # kill and restart the server while it runs
+timeout 60 moon run cmd/discovery
+timeout 400 moon run cmd/reconnect          # kill and restart the server while it runs
+timeout 120 moon run cmd/naming_reconnect   # same, on the naming side
 ```
 
-Both binaries are run under `timeout` on purpose: `close` detaches the socket without waking
+The examples are run under `timeout` on purpose: `close` detaches the socket without waking
 the parked reader, so the enclosing task group waits for the server to hang up. See
 `docs/DESIGN.md` §9.1.
 

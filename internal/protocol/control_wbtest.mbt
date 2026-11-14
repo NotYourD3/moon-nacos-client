@@ -102,3 +102,22 @@ test "every acknowledgement carries the same success envelope" {
   assert_eq(json_field_int(body, "resultCode"), 200)
   assert_eq(json_field_int(body, "errorCode"), 0)
 }
+
+///|
+test "every server-started request with a response class is answered" {
+  // Grepped from the 2.x server push sites: an unanswered push is retried on a
+  // widening interval, which shows up as duplicate deliveries rather than an
+  // error. The naming notification is the one that carries data we want, and it
+  // is the easiest to mistake for fire-and-forget.
+  assert_eq(
+    response_type_for("NotifySubscriberRequest"),
+    Some("NotifySubscriberResponse"),
+  )
+  assert_eq(
+    response_type_for("ConfigChangeNotifyRequest"),
+    Some("ConfigChangeNotifyResponse"),
+  )
+  // A push that needs nothing back. Nothing in 2.x is like this today; the arm
+  // exists so the dispatcher does not have to guess.
+  assert_true(response_type_for("SomeFuturePush") is None)
+}

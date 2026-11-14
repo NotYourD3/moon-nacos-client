@@ -55,6 +55,13 @@ fn encode_request(
   body : String,
   headers : Map[String, String],
 ) -> Bytes {
+  // `clientIp` is left empty rather than guessed. On the gRPC path the server
+  // identifies a connection by `connectionId` (and, for naming, by the
+  // `module=naming` setup label); the IP is informational metadata. Hardcoding
+  // a loopback address here would record the wrong client address on every
+  // remote deployment — a mistake that is invisible until someone reads the
+  // server's connection list. An empty value is what the config path has used
+  // since P1 and is accepted by the server.
   @protocol.Payload::request(type_name, @utf8.encode(body), headers, "").encode()
 }
 
@@ -299,11 +306,13 @@ async fn run_handshake(
   } else {
     None
   }
+  let labels : Map[String, String] = Map([])
+  labels["module"] = "naming"
   let setup_body = @protocol.connection_setup_body(
     next_request_id(),
     CLIENT_VERSION,
     options.namespace_id,
-    Map([]),
+    labels,
     ability_table,
   )
   stream.send(encode_request("ConnectionSetupRequest", setup_body, headers)) catch {
@@ -429,6 +438,37 @@ pub async fn Connection::next_push(
   // server's liveness probes.
   let received : @protocol.Payload? = @async.with_timeout_opt(timeout_ms, () => {
     self.core.pushes.get()
+  }) catch {
+    _ => None
+  }
+  match received {
+    Some(payload) => Some(payload)
+    None =>
+      if self.core.closed.val {
+        raise @types.NacosError::Closed
+      } else {
+        None
+      }
+  }
+}
+
+///|
+/// The next service-instance push, or `None` when nothing arrives within
+/// `timeout_ms`.
+///
+/// Separate from `next_push` because the two halves of the API have separate
+/// consumers: a config subscriber filtering instance pushes out of a shared
+/// queue would drop them for the naming consumer, and vice versa. The dispatcher
+/// routes each push to exactly one of the two queues.
+pub async fn Connection::next_naming_push(
+  self : Connection,
+  timeout_ms : Int32,
+) -> @protocol.Payload? raise @types.NacosError {
+  if self.core.closed.val {
+    raise @types.NacosError::Closed
+  }
+  let received : @protocol.Payload? = @async.with_timeout_opt(timeout_ms, () => {
+    self.core.naming_pushes.get()
   }) catch {
     _ => None
   }

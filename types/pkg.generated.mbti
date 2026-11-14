@@ -4,6 +4,8 @@ package "NotYourD3/moon-nacos-client/types"
 // Values
 pub let default_group : String
 
+pub let default_group_name : String
+
 pub let default_http_port : Int32
 
 pub let grpc_port_offset : Int32
@@ -47,6 +49,27 @@ pub(all) struct ConfigValue {
 }
 pub fn ConfigValue::to_string(Self) -> String
 
+pub(all) struct Instance {
+  ip : String
+  port : Int32
+  weight : Double
+  healthy : Bool
+  enabled : Bool
+  ephemeral : Bool
+  cluster_name : String
+  metadata : Map[String, String]
+  instance_id : String
+}
+pub fn Instance::is_selectable(Self) -> Bool
+pub fn Instance::new(String, Int32) -> Self
+pub fn Instance::same_endpoint(Self, Self) -> Bool
+pub fn Instance::to_string(Self) -> String
+pub fn Instance::with_cluster(Self, String) -> Self
+pub fn Instance::with_ephemeral(Self, Bool) -> Self
+pub fn Instance::with_instance_id(Self, String) -> Self
+pub fn Instance::with_metadata(Self, Map[String, String]) -> Self
+pub fn Instance::with_weight(Self, Double) -> Self
+
 pub(all) struct NacosOptions {
   servers : Array[ServerAddr]
   namespace_id : String
@@ -73,6 +96,17 @@ pub fn ServerAddr::grpc_port(Self) -> Int32
 pub fn ServerAddr::http_base(Self, String) -> String
 pub fn ServerAddr::parse(String) -> Self raise NacosError
 pub fn ServerAddr::to_string(Self) -> String
+
+pub(all) struct ServiceKey {
+  service_name : String
+  group_name : String
+  namespace_id : String
+}
+pub fn ServiceKey::equals(Self, Self) -> Bool
+pub fn ServiceKey::new(String) -> Self
+pub fn ServiceKey::to_string(Self) -> String
+pub fn ServiceKey::with_group(Self, String) -> Self
+pub fn ServiceKey::with_namespace(Self, String) -> Self
 
 // Type aliases
 

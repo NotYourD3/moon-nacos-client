@@ -22,6 +22,18 @@ pub type ConfigKey = @types.ConfigKey
 pub type ConfigValue = @types.ConfigValue
 
 ///|
+/// Re-exported for the naming side: a service is named by
+/// `(serviceName, groupName, namespace)`, an instance by `ip:port`.
+pub type ServiceKey = @types.ServiceKey
+
+///|
+pub type Instance = @types.Instance
+
+///|
+/// What a subscription delivered: the service, and its instances right now.
+pub type ServiceChange = @naming.ServiceChange
+
+///|
 pub type NacosError = @types.NacosError
 
 ///|
@@ -33,6 +45,7 @@ pub type NacosError = @types.NacosError
 pub struct NacosClient {
   connection : @transport.Connection
   config : @config.ConfigService
+  naming : @naming.NamingService
 }
 
 ///|
@@ -92,13 +105,28 @@ pub async fn[G] NacosClient::connect(
     options.namespace_id,
     options.request_timeout_ms,
   )
-  { connection, config, }
+  let naming = @naming.NamingService::new(
+    connection,
+    options.namespace_id,
+    options.request_timeout_ms,
+  )
+  { connection, config, naming, }
 }
 
 ///|
 /// The config-centre operations on this connection.
 pub fn NacosClient::config(self : NacosClient) -> ConfigClient {
   { inner: self.config, }
+}
+
+///|
+/// The service-discovery operations on this connection.
+///
+/// Shares the connection with `config`, so one client serves both halves of the
+/// API — which is what an application needs and what Nacos itself expects: two
+/// connections would mean two sets of registrations to keep in step.
+pub fn NacosClient::naming(self : NacosClient) -> NamingClient {
+  { inner: self.naming, }
 }
 
 ///|
@@ -277,4 +305,143 @@ pub fn ConfigClient::subscription_count(self : ConfigClient) -> Int32 {
 /// How many values the offline snapshot is holding.
 pub fn ConfigClient::snapshot_size(self : ConfigClient) -> Int32 {
   self.inner.snapshot_size()
+}
+
+///|
+/// Service-discovery calls, bound to the connection the client opened.
+///
+/// Two of these are stateful on the server and die with the connection:
+/// registrations (an ephemeral instance is removed when the link drops) and
+/// subscriptions. Both are replayed automatically after a reconnect — the caller
+/// does not have to notice that it happened.
+pub struct NamingClient {
+  inner : @naming.NamingService
+}
+
+///|
+/// Register an instance of a service.
+///
+/// The instance is ephemeral by default, which is what most callers want: the
+/// server removes it when this connection goes away, so a crashed process does
+/// not leave a dead address in discovery. Use
+/// `Instance::with_ephemeral(instance, false)` for one that must survive.
+///
+/// Registering the same `ip:port` again updates it rather than adding a second
+/// entry.
+pub async fn NamingClient::register_instance(
+  self : NamingClient,
+  key : @types.ServiceKey,
+  instance : @types.Instance,
+) -> Bool raise @types.NacosError {
+  self.inner.register_instance(key, instance)
+}
+
+///|
+/// Remove an instance. Deregistering something that is not registered succeeds,
+/// so this is idempotent.
+pub async fn NamingClient::deregister_instance(
+  self : NamingClient,
+  key : @types.ServiceKey,
+  instance : @types.Instance,
+) -> Bool raise @types.NacosError {
+  self.inner.deregister_instance(key, instance)
+}
+
+///|
+/// Every instance registered for a service, in every cluster.
+///
+/// An empty array means "nothing is registered", which is a normal answer for a
+/// service that has not started yet — not an error.
+pub async fn NamingClient::get_all_instances(
+  self : NamingClient,
+  key : @types.ServiceKey,
+) -> Array[@types.Instance] raise @types.NacosError {
+  self.inner.get_all_instances(key, "", false)
+}
+
+///|
+/// The same query with a cluster filter and a health filter.
+///
+/// `clusters` is a comma-separated list; `""` means every cluster. `healthy_only`
+/// asks the server to drop instances that are failing their checks, which for an
+/// ephemeral instance means it stopped sending heartbeats.
+pub async fn NamingClient::get_all_instances_in(
+  self : NamingClient,
+  key : @types.ServiceKey,
+  clusters : String,
+  healthy_only : Bool,
+) -> Array[@types.Instance] raise @types.NacosError {
+  self.inner.get_all_instances(key, clusters, healthy_only)
+}
+
+///|
+/// Watch a service and return the instances it has right now.
+///
+/// **Read the returned array.** It is the subscriber's initial value; a service
+/// that never changes again would otherwise look empty until something happens.
+///
+/// After this, `next_instance_change` delivers the current instance list each
+/// time the server sees a change.
+pub async fn NamingClient::subscribe(
+  self : NamingClient,
+  key : @types.ServiceKey,
+) -> Array[@types.Instance] raise @types.NacosError {
+  self.inner.subscribe(key, "")
+}
+
+///|
+/// Watch a service, limited to some clusters.
+pub async fn NamingClient::subscribe_clusters(
+  self : NamingClient,
+  key : @types.ServiceKey,
+  clusters : String,
+) -> Array[@types.Instance] raise @types.NacosError {
+  self.inner.subscribe(key, clusters)
+}
+
+///|
+/// Stop watching a service.
+pub async fn NamingClient::unsubscribe(
+  self : NamingClient,
+  key : @types.ServiceKey,
+) -> Bool raise @types.NacosError {
+  self.inner.unsubscribe(key)
+}
+
+///|
+/// The next instance change, or `None` when nothing arrives within `timeout_ms`.
+///
+/// Unlike a config notification, this carries the whole instance list — there is
+/// nothing to re-read. The list is the current state, not a delta.
+///
+/// Only one caller may wait here at a time: the push stream is single-consumer.
+pub async fn NamingClient::next_instance_change(
+  self : NamingClient,
+  timeout_ms : Int32,
+) -> @naming.ServiceChange? raise @types.NacosError {
+  self.inner.next_change(timeout_ms)
+}
+
+///|
+/// Replay every registration and subscription now, raising on failure.
+///
+/// Normally unnecessary — each operation does it when it notices a reconnect —
+/// but a caller that wants the replay to happen (and to fail loudly) before
+/// serving traffic can ask for it.
+pub async fn NamingClient::replay_all(
+  self : NamingClient,
+) -> Unit raise @types.NacosError {
+  self.inner.replay_all()
+}
+
+///|
+/// How many services are currently watched.
+pub fn NamingClient::subscription_count(self : NamingClient) -> Int32 {
+  self.inner.subscription_count()
+}
+
+///|
+/// How many instances this client has registered and will re-register.
+pub fn NamingClient::registration_count(self : NamingClient) -> Int32 {
+  self.inner.registration_count()
 }

@@ -8,6 +8,7 @@
 import {
   "NotYourD3/moon-nacos-client/types",
   "NotYourD3/moon-nacos-client/internal/config",
+  "NotYourD3/moon-nacos-client/internal/naming",
   "NotYourD3/moon-nacos-client/internal/transport",
   "moonbitlang/async",
 }

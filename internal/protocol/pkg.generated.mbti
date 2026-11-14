@@ -7,6 +7,10 @@ import {
 }
 
 // Values
+pub const DEREGISTER_INSTANCE : String = "deregisterInstance"
+
+pub const REGISTER_INSTANCE : String = "registerInstance"
+
 pub fn acknowledgement_body(String) -> String
 
 pub fn client_detection_response_body(String) -> String
@@ -27,9 +31,15 @@ pub fn connection_setup_body(String, String, String, Map[String, String], Map[St
 
 pub fn health_check_body(String) -> String
 
+pub fn instance_request_body(String, @types.ServiceKey, String, @types.Instance) -> String
+
 pub fn is_config_change_notify(String) -> Bool
 
+pub fn is_config_push(String) -> Bool
+
 pub fn is_control_message(String) -> Bool
+
+pub fn is_naming_push(String) -> Bool
 
 pub fn json_bool_map(Map[String, Bool]) -> String
 
@@ -45,11 +55,17 @@ pub fn parse_config_query_response(ResponseMeta, String) -> @types.ConfigValue? 
 
 pub fn parse_connect_reset(String) -> ConnectResetHint raise @types.NacosError
 
+pub fn parse_notify_subscriber(String) -> SubscriberNotify? raise @types.NacosError
+
+pub fn parse_query_service_response(String) -> Array[@types.Instance] raise @types.NacosError
+
 pub fn parse_response_meta(String) -> ResponseMeta raise @types.NacosError
 
 pub fn parse_server_check(String) -> ServerCheckInfo raise @types.NacosError
 
 pub fn parse_setup_ack(String) -> Unit raise @types.NacosError
+
+pub fn parse_subscribe_service_response(String) -> Array[@types.Instance] raise @types.NacosError
 
 pub fn request_id_of(String) -> String raise @types.NacosError
 
@@ -58,6 +74,10 @@ pub fn response_type_for(String) -> String?
 pub fn server_check_body(String) -> String
 
 pub let server_keep_alive_ms : Int32
+
+pub fn service_query_body(String, @types.ServiceKey, String, Bool) -> String
+
+pub fn subscribe_service_body(String, @types.ServiceKey, String, Bool) -> String
 
 // Errors
 
@@ -112,6 +132,17 @@ pub fn ResponseMeta::to_error(Self) -> @types.NacosError?
 pub(all) struct ServerCheckInfo {
   connection_id : String
   support_ability_negotiation : Bool
+}
+
+pub(all) struct ServiceInfo {
+  name : String
+  group_name : String
+  instances : Array[@types.Instance]
+}
+
+pub(all) struct SubscriberNotify {
+  key : @types.ServiceKey
+  instances : Array[@types.Instance]
 }
 
 // Type aliases

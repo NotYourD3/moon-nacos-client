@@ -63,12 +63,15 @@ fn control_response_body(request_id : String) -> String {
 ///
 /// Config change notifications are the case that matters here, and they are easy
 /// to miss precisely because they *do* carry data we want: the handler has to
-/// answer and deliver.
+/// answer and deliver. The same is true of `NotifySubscriberRequest`, which
+/// carries the whole instance list — so "it has content" is not the test for
+/// whether a reply is expected.
 pub fn response_type_for(request_type : String) -> String? {
   match request_type {
     "ClientDetectionRequest" => Some("ClientDetectionResponse")
     "ConnectResetRequest" => Some("ConnectResetResponse")
     "ConfigChangeNotifyRequest" => Some("ConfigChangeNotifyResponse")
+    "NotifySubscriberRequest" => Some("NotifySubscriberResponse")
     _ => None
   }
 }

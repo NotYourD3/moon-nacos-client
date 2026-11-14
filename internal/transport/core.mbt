@@ -49,6 +49,13 @@ priv struct Core {
   /// changes when a caller is slow, and a missed change is worse than a little
   /// memory.
   pushes : @aqueue.Queue[@protocol.Payload]
+  /// Service-instance pushes, on their own queue.
+  ///
+  /// The two halves of the API share one stream but have separate consumers —
+  /// `next_change` and the naming equivalent — and a single queue would let each
+  /// consumer take the other's messages and drop them. Routing happens in the
+  /// dispatcher, once, on `metadata.type`.
+  naming_pushes : @aqueue.Queue[@protocol.Payload]
   /// Signalled whenever the link drops, so the supervisor does not have to
   /// poll. Signals can be missed when nobody is waiting, so the supervisor
   /// also wakes on a timer — see `supervise`.
@@ -81,6 +88,7 @@ fn Core::new(options : @types.NacosOptions) -> Core {
     generation: Ref(0),
     headers: Ref(Map([])),
     pushes: @aqueue.Queue(kind=@aqueue.Unbounded),
+    naming_pushes: @aqueue.Queue(kind=@aqueue.Unbounded),
     wake: @cond_var.Cond::Cond(),
     reset_target: Ref(None),
     closed: Ref(false),

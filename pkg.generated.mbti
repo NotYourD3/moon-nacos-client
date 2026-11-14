@@ -3,6 +3,7 @@ package "NotYourD3/moon-nacos-client"
 
 import {
   "NotYourD3/moon-nacos-client/internal/config",
+  "NotYourD3/moon-nacos-client/internal/naming",
   "NotYourD3/moon-nacos-client/internal/transport",
   "NotYourD3/moon-nacos-client/types",
   "moonbitlang/async",
@@ -30,6 +31,7 @@ pub async fn ConfigClient::unsubscribe(Self, @types.ConfigKey) -> Bool raise @ty
 pub struct NacosClient {
   connection : @transport.Connection
   config : @config.ConfigService
+  naming : @naming.NamingService
 }
 pub fn NacosClient::close(Self) -> Unit
 pub fn NacosClient::config(Self) -> ConfigClient
@@ -39,13 +41,35 @@ pub fn NacosClient::generation(Self) -> Int32
 pub fn NacosClient::is_closed(Self) -> Bool
 pub fn NacosClient::is_connected(Self) -> Bool
 pub fn NacosClient::last_reconnect_error(Self) -> String
+pub fn NacosClient::naming(Self) -> NamingClient
 pub fn NacosClient::server_addr(Self) -> String
+
+pub struct NamingClient {
+  inner : @naming.NamingService
+}
+pub async fn NamingClient::deregister_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
+pub async fn NamingClient::get_all_instances(Self, @types.ServiceKey) -> Array[@types.Instance] raise @types.NacosError
+pub async fn NamingClient::get_all_instances_in(Self, @types.ServiceKey, String, Bool) -> Array[@types.Instance] raise @types.NacosError
+pub async fn NamingClient::next_instance_change(Self, Int32) -> @naming.ServiceChange? raise @types.NacosError
+pub async fn NamingClient::register_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
+pub fn NamingClient::registration_count(Self) -> Int32
+pub async fn NamingClient::replay_all(Self) -> Unit raise @types.NacosError
+pub async fn NamingClient::subscribe(Self, @types.ServiceKey) -> Array[@types.Instance] raise @types.NacosError
+pub async fn NamingClient::subscribe_clusters(Self, @types.ServiceKey, String) -> Array[@types.Instance] raise @types.NacosError
+pub fn NamingClient::subscription_count(Self) -> Int32
+pub async fn NamingClient::unsubscribe(Self, @types.ServiceKey) -> Bool raise @types.NacosError
 
 // Type aliases
 pub using @types {type ConfigKey}
 
 pub using @types {type ConfigValue}
 
+pub using @types {type Instance}
+
 pub using @types {type NacosError}
+
+pub using @naming {type ServiceChange}
+
+pub using @types {type ServiceKey}
 
 // Traits

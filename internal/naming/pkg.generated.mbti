@@ -1,0 +1,74 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "NotYourD3/moon-nacos-client/internal/naming"
+
+import {
+  "NotYourD3/moon-nacos-client/internal/transport",
+  "NotYourD3/moon-nacos-client/types",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub fn selectable(Array[@types.Instance]) -> Array[@types.Instance]
+
+pub fn weighted_pick(Array[@types.Instance], Double) -> @types.Instance?
+
+// Errors
+
+// Types and methods
+pub(all) struct InstanceRegistration {
+  key : @types.ServiceKey
+  instance : @types.Instance
+}
+
+pub struct NamingRegistry {
+  subscriptions : Array[ServiceSubscription]
+  registrations : Array[InstanceRegistration]
+}
+pub fn NamingRegistry::add_registration(Self, @types.ServiceKey, @types.Instance) -> Unit
+pub fn NamingRegistry::clusters_of(Self, @types.ServiceKey) -> String
+pub fn NamingRegistry::is_subscribed(Self, @types.ServiceKey) -> Bool
+pub fn NamingRegistry::new() -> Self
+pub fn NamingRegistry::registration_count(Self) -> Int32
+pub fn NamingRegistry::registrations(Self) -> Array[InstanceRegistration]
+pub fn NamingRegistry::remove_registration(Self, @types.ServiceKey, @types.Instance) -> Bool
+pub fn NamingRegistry::subscribe(Self, @types.ServiceKey, String) -> ServiceSubscription
+pub fn NamingRegistry::subscription_count(Self) -> Int32
+pub fn NamingRegistry::subscriptions(Self) -> Array[ServiceSubscription]
+pub fn NamingRegistry::unsubscribe(Self, @types.ServiceKey) -> Bool
+
+pub struct NamingService {
+  connection : @transport.Connection
+  namespace_id : String
+  request_timeout_ms : Int32
+  registry : NamingRegistry
+  views : Map[String, Array[@types.Instance]]
+  synced_generation : @ref.Ref[Int32]
+}
+pub async fn NamingService::deregister_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
+pub async fn NamingService::get_all_instances(Self, @types.ServiceKey, String, Bool) -> Array[@types.Instance] raise @types.NacosError
+pub fn NamingService::new(@transport.Connection, String, Int32) -> Self
+pub async fn NamingService::next_change(Self, Int32) -> ServiceChange? raise @types.NacosError
+pub async fn NamingService::register_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
+pub fn NamingService::registration_count(Self) -> Int32
+pub async fn NamingService::replay_all(Self) -> Unit raise @types.NacosError
+pub async fn NamingService::restore(Self) -> Unit noraise
+pub async fn NamingService::select_instances(Self, @types.ServiceKey, String) -> Array[@types.Instance] raise @types.NacosError
+pub async fn NamingService::select_one(Self, @types.ServiceKey, String) -> @types.Instance? raise @types.NacosError
+pub async fn NamingService::subscribe(Self, @types.ServiceKey, String) -> Array[@types.Instance] raise @types.NacosError
+pub fn NamingService::subscription_count(Self) -> Int32
+pub async fn NamingService::unsubscribe(Self, @types.ServiceKey) -> Bool raise @types.NacosError
+
+pub(all) struct ServiceChange {
+  key : @types.ServiceKey
+  instances : Array[@types.Instance]
+  empty_push_ignored : Bool
+}
+
+pub(all) struct ServiceSubscription {
+  key : @types.ServiceKey
+  clusters : String
+}
+
+// Type aliases
+
+// Traits
