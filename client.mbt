@@ -375,6 +375,53 @@ pub async fn NamingClient::get_all_instances_in(
 }
 
 ///|
+/// The instances that may take traffic right now, across every cluster.
+///
+/// Applies `healthy && enabled && weight > 0` locally: a server answering
+/// `healthyOnly=true` still returns disabled and zero-weight instances, because
+/// "healthy" is about health checks, not about routing. An empty array is a
+/// normal state during a deploy, not an error.
+pub async fn NamingClient::select_instances(
+  self : NamingClient,
+  key : @types.ServiceKey,
+) -> Array[@types.Instance] raise @types.NacosError {
+  self.inner.select_instances(key, "")
+}
+
+///|
+/// The selectable instances, limited to some clusters.
+pub async fn NamingClient::select_instances_in(
+  self : NamingClient,
+  key : @types.ServiceKey,
+  clusters : String,
+) -> Array[@types.Instance] raise @types.NacosError {
+  self.inner.select_instances(key, clusters)
+}
+
+///|
+/// Pick one instance to call, by weight, across every cluster.
+///
+/// `None` means nothing is selectable — normal during a deploy and the caller's
+/// cue to fall back rather than to raise. The roll comes from the clock, so two
+/// processes do not pick in lockstep.
+pub async fn NamingClient::select_one(
+  self : NamingClient,
+  key : @types.ServiceKey,
+) -> @types.Instance? raise @types.NacosError {
+  self.inner.select_one(key, "")
+}
+
+///|
+/// Pick one instance by weight, limited to some clusters.
+pub async fn NamingClient::select_one_in(
+  self : NamingClient,
+  key : @types.ServiceKey,
+  clusters : String,
+) -> @types.Instance? raise @types.NacosError {
+  self.inner.select_one(key, clusters)
+}
+
+///|
 /// Watch a service and return the instances it has right now.
 ///
 /// **Read the returned array.** It is the subscriber's initial value; a service
