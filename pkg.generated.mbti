@@ -54,6 +54,10 @@ pub async fn NamingClient::next_instance_change(Self, Int32) -> @naming.ServiceC
 pub async fn NamingClient::register_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
 pub fn NamingClient::registration_count(Self) -> Int32
 pub async fn NamingClient::replay_all(Self) -> Unit raise @types.NacosError
+pub async fn NamingClient::select_instances(Self, @types.ServiceKey) -> Array[@types.Instance] raise @types.NacosError
+pub async fn NamingClient::select_instances_in(Self, @types.ServiceKey, String) -> Array[@types.Instance] raise @types.NacosError
+pub async fn NamingClient::select_one(Self, @types.ServiceKey) -> @types.Instance? raise @types.NacosError
+pub async fn NamingClient::select_one_in(Self, @types.ServiceKey, String) -> @types.Instance? raise @types.NacosError
 pub async fn NamingClient::subscribe(Self, @types.ServiceKey) -> Array[@types.Instance] raise @types.NacosError
 pub async fn NamingClient::subscribe_clusters(Self, @types.ServiceKey, String) -> Array[@types.Instance] raise @types.NacosError
 pub fn NamingClient::subscription_count(Self) -> Int32
