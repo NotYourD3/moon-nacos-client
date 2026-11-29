@@ -173,3 +173,28 @@ pub fn Instance::is_selectable(self : Instance) -> Bool {
 pub fn Instance::to_string(self : Instance) -> String {
   self.ip + ":" + self.port.to_string()
 }
+
+///|
+/// What a subscription delivered: the service that changed, and its instances
+/// as the server sees them right now.
+///
+/// The list is the current truth, not a delta — there is no "which instance was
+/// added" in the protocol, and inventing one from two snapshots would be wrong
+/// the first time a push is missed.
+///
+/// Lives in `types` rather than the internal `naming` package so that callers
+/// outside this module can read its fields: an internal type behind a public
+/// alias is a name without a body, and `change.instances` would not compile
+/// for an external user.
+pub(all) struct ServiceChange {
+  key : ServiceKey
+  instances : Array[Instance]
+  /// True when the server pushed an empty list and the previous view was kept.
+  ///
+  /// Nacos can push an empty list while a service is between a deregistration
+  /// and the next registration — a rollout, not an outage. Tearing down every
+  /// connection on that push is how a routine deploy takes the caller down with
+  /// it, so the last non-empty view survives and the caller is told it happened
+  /// instead of being told the service vanished.
+  empty_push_ignored : Bool
+}

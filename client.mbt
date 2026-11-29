@@ -31,7 +31,7 @@ pub type Instance = @types.Instance
 
 ///|
 /// What a subscription delivered: the service, and its instances right now.
-pub type ServiceChange = @naming.ServiceChange
+pub type ServiceChange = @types.ServiceChange
 
 ///|
 pub type NacosError = @types.NacosError

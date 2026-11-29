@@ -37,24 +37,10 @@ pub struct NamingService {
 }
 
 ///|
-/// What a subscription delivered: the service that changed, and its instances
-/// as the server sees them right now.
-///
-/// The list is the current truth, not a delta — there is no "which instance was
-/// added" in the protocol, and inventing one from two snapshots would be wrong
-/// the first time a push is missed.
-pub(all) struct ServiceChange {
-  key : @types.ServiceKey
-  instances : Array[@types.Instance]
-  /// True when the server pushed an empty list and the previous view was kept.
-  ///
-  /// Nacos can push an empty list while a service is between a deregistration
-  /// and the next registration — a rollout, not an outage. Tearing down every
-  /// connection on that push is how a routine deploy takes the caller down with
-  /// it, so the last non-empty view survives and the caller is told it happened
-  /// instead of being told the service vanished.
-  empty_push_ignored : Bool
-}
+/// What a subscription delivered is defined in `types` (as `@types.ServiceChange`),
+/// so that callers outside this module can read its fields; this alias keeps the
+/// rest of the package readable.
+pub type ServiceChange = @types.ServiceChange
 
 ///|
 pub fn NamingService::new(

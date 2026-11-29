@@ -11,7 +11,7 @@
 
 name = "NotYourD3/moon-nacos-client"
 
-version = "0.1.0"
+version = "0.1.1"
 
 readme = "README.mbt.md"
 

@@ -47,7 +47,7 @@ pub struct NamingService {
 pub async fn NamingService::deregister_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
 pub async fn NamingService::get_all_instances(Self, @types.ServiceKey, String, Bool) -> Array[@types.Instance] raise @types.NacosError
 pub fn NamingService::new(@transport.Connection, String, Int32) -> Self
-pub async fn NamingService::next_change(Self, Int32) -> ServiceChange? raise @types.NacosError
+pub async fn NamingService::next_change(Self, Int32) -> @types.ServiceChange? raise @types.NacosError
 pub async fn NamingService::register_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
 pub fn NamingService::registration_count(Self) -> Int32
 pub async fn NamingService::replay_all(Self) -> Unit raise @types.NacosError
@@ -58,17 +58,12 @@ pub async fn NamingService::subscribe(Self, @types.ServiceKey, String) -> Array[
 pub fn NamingService::subscription_count(Self) -> Int32
 pub async fn NamingService::unsubscribe(Self, @types.ServiceKey) -> Bool raise @types.NacosError
 
-pub(all) struct ServiceChange {
-  key : @types.ServiceKey
-  instances : Array[@types.Instance]
-  empty_push_ignored : Bool
-}
-
 pub(all) struct ServiceSubscription {
   key : @types.ServiceKey
   clusters : String
 }
 
 // Type aliases
+pub using @types {type ServiceChange}
 
 // Traits
