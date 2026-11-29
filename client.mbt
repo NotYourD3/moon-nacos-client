@@ -308,6 +308,38 @@ pub fn ConfigClient::snapshot_size(self : ConfigClient) -> Int32 {
 }
 
 ///|
+/// Persist the offline snapshot to `dir`, one JSON file per config.
+///
+/// Call this after a successful read — the moment the value is known real.
+/// The point is surviving a restart: the next process calls `load_snapshot`
+/// at boot and `get_config` keeps answering "the last value the server
+/// confirmed" even while the server is unreachable. Raises `Snapshot` on a
+/// local filesystem fault (bad path, no permission); a partially written
+/// batch still leaves the files that did land on disk valid.
+pub async fn ConfigClient::save_snapshot(
+  self : ConfigClient,
+  dir : String,
+) -> Int32 raise @types.NacosError {
+  self.inner.save_snapshot(dir)
+}
+
+///|
+/// Restore a snapshot saved by `save_snapshot` into the in-memory cache.
+///
+/// Returns the number of entries restored. Torn or unreadable files are
+/// skipped — a crash mid-write costs one stale value, not the whole snapshot.
+/// What is restored is exactly what a previous process was told by the server;
+/// the next successful read overwrites it, and until then `get_config` falls
+/// back to it only when the network fails. Call it once at startup, before
+/// serving traffic.
+pub async fn ConfigClient::load_snapshot(
+  self : ConfigClient,
+  dir : String,
+) -> Int32 raise @types.NacosError {
+  self.inner.load_snapshot(dir)
+}
+
+///|
 /// Service-discovery calls, bound to the connection the client opened.
 ///
 /// Two of these are stateful on the server and die with the connection:

@@ -13,6 +13,7 @@ fn error_tag(err : @types.NacosError) -> String {
     Server(_, _) => "server"
     Timeout(_) => "timeout"
     Protocol(_) => "protocol"
+    Snapshot(_) => "snapshot"
     Closed => "closed"
   }
 }

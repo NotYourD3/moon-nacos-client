@@ -17,6 +17,8 @@ pub(all) suberror NacosError {
   Timeout(String)
   /// The payload could not be decoded, or did not have the shape Nacos promises.
   Protocol(String)
+  /// A local snapshot operation (write or read of the on-disk cache) failed.
+  Snapshot(String)
   /// The client was closed before the call could run.
   Closed
 }
@@ -31,6 +33,7 @@ pub impl Show for NacosError with fn output(self, logger) {
       logger.write_string("server(" + code.to_string() + "): " + message)
     Timeout(message) => logger.write_string("timeout: " + message)
     Protocol(message) => logger.write_string("protocol: " + message)
+    Snapshot(message) => logger.write_string("snapshot: " + message)
     Closed => logger.write_string("client closed")
   }
 }
@@ -45,6 +48,6 @@ pub extend NacosError with Show::{to_string, output}
 pub fn NacosError::is_retryable(self : NacosError) -> Bool {
   match self {
     Transport(_) | Timeout(_) | Closed => true
-    Auth(_) | NotFound(_) | Server(_, _) | Protocol(_) => false
+    Auth(_) | NotFound(_) | Server(_, _) | Protocol(_) | Snapshot(_) => false
   }
 }

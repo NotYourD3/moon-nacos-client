@@ -254,6 +254,26 @@ pub fn ConfigService::snapshot_size(self : ConfigService) -> Int32 {
 }
 
 ///|
+/// Write every remembered config to `dir`, one JSON file per entry. See
+/// `disk.mbt` for the format and the failure model.
+pub async fn ConfigService::save_snapshot(
+  self : ConfigService,
+  dir : String,
+) -> Int32 raise @types.NacosError {
+  self.snapshot.save(dir)
+}
+
+///|
+/// Load every snapshot file in `dir` back into the memory snapshot, so that
+/// `get_config` can fall back to it during an outage. See `disk.mbt`.
+pub async fn ConfigService::load_snapshot(
+  self : ConfigService,
+  dir : String,
+) -> Int32 raise @types.NacosError {
+  self.snapshot.load(dir)
+}
+
+///|
 /// Look at the snapshot without touching the network.
 pub fn ConfigService::snapshot_get(
   self : ConfigService,

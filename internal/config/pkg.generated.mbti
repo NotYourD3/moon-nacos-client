@@ -41,11 +41,13 @@ pub struct ConfigService {
   restored_changes : PendingChanges
 }
 pub async fn ConfigService::get_config(Self, @types.ConfigKey) -> @types.ConfigValue? raise @types.NacosError
+pub async fn ConfigService::load_snapshot(Self, String) -> Int32 raise @types.NacosError
 pub fn ConfigService::new(@transport.Connection, String, Int32) -> Self
 pub async fn ConfigService::next_change(Self, Int32) -> @types.ConfigKey? raise @types.NacosError
 pub async fn ConfigService::publish_config(Self, @types.ConfigKey, String, String) -> Bool raise @types.NacosError
 pub async fn ConfigService::remove_config(Self, @types.ConfigKey) -> Bool raise @types.NacosError
 pub async fn ConfigService::resubscribe_all(Self) -> Array[@types.ConfigKey] raise @types.NacosError
+pub async fn ConfigService::save_snapshot(Self, String) -> Int32 raise @types.NacosError
 pub fn ConfigService::snapshot_get(Self, @types.ConfigKey) -> @types.ConfigValue?
 pub fn ConfigService::snapshot_size(Self) -> Int32
 pub async fn ConfigService::subscribe(Self, @types.ConfigKey) -> Array[@types.ConfigKey] raise @types.NacosError
@@ -56,9 +58,11 @@ pub struct ConfigSnapshot {
   entries : Array[SnapshotEntry]
 }
 pub fn ConfigSnapshot::get(Self, @types.ConfigKey) -> @types.ConfigValue?
+pub async fn ConfigSnapshot::load(Self, String) -> Int32 raise @types.NacosError
 pub fn ConfigSnapshot::new() -> Self
 pub fn ConfigSnapshot::put(Self, @types.ConfigKey, @types.ConfigValue) -> Unit
 pub fn ConfigSnapshot::remove(Self, @types.ConfigKey) -> Unit
+pub async fn ConfigSnapshot::save(Self, String) -> Int32 raise @types.NacosError
 pub fn ConfigSnapshot::size(Self) -> Int32
 
 pub(all) struct ConfigSubscription {

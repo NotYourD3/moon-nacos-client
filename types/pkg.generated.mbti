@@ -18,6 +18,7 @@ pub(all) suberror NacosError {
   Server(Int32, String)
   Timeout(String)
   Protocol(String)
+  Snapshot(String)
   Closed
 }
 pub fn NacosError::is_retryable(Self) -> Bool

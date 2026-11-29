@@ -18,11 +18,13 @@ pub struct ConfigClient {
   inner : @config.ConfigService
 }
 pub async fn ConfigClient::get_config(Self, @types.ConfigKey) -> @types.ConfigValue? raise @types.NacosError
+pub async fn ConfigClient::load_snapshot(Self, String) -> Int32 raise @types.NacosError
 pub async fn ConfigClient::next_change(Self, Int32) -> @types.ConfigKey? raise @types.NacosError
 pub async fn ConfigClient::publish_config(Self, @types.ConfigKey, String) -> Bool raise @types.NacosError
 pub async fn ConfigClient::publish_config_cas(Self, @types.ConfigKey, String, String) -> Bool raise @types.NacosError
 pub async fn ConfigClient::remove_config(Self, @types.ConfigKey) -> Bool raise @types.NacosError
 pub async fn ConfigClient::resubscribe_all(Self) -> Array[@types.ConfigKey] raise @types.NacosError
+pub async fn ConfigClient::save_snapshot(Self, String) -> Int32 raise @types.NacosError
 pub fn ConfigClient::snapshot_size(Self) -> Int32
 pub async fn ConfigClient::subscribe(Self, @types.ConfigKey) -> Array[@types.ConfigKey] raise @types.NacosError
 pub fn ConfigClient::subscription_count(Self) -> Int32
