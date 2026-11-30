@@ -136,6 +136,11 @@ pub fn Instance::with_metadata(
 ///|
 /// Mark the instance persistent: the server keeps it after the connection that
 /// registered it is gone.
+///
+/// **Not supported end to end yet.** This version registers the flag, but does
+/// not maintain the client heartbeat a persistent instance needs to stay
+/// healthy, and replay treats every registration alike. Persistent instances are
+/// listed as "not started" in the README; prefer the ephemeral default.
 pub fn Instance::with_ephemeral(self : Instance, ephemeral : Bool) -> Instance {
   { ..self, ephemeral, }
 }

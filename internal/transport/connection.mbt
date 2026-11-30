@@ -29,7 +29,7 @@ const BIDI_PATH : String = "/BiRequestStream/requestBiStream"
 /// Reported in `ConnectionSetupRequest.clientVersion`; shows up in the server's
 /// connection list, so it should identify this SDK rather than pretend to be the
 /// Java client.
-const CLIENT_VERSION : String = "moon-nacos-client/0.1.0"
+const CLIENT_VERSION : String = "moon-nacos-client/0.1.2"
 
 ///|
 /// How long the legacy handshake waits for the server to register the
@@ -119,12 +119,16 @@ async fn unary_call(
 ///|
 /// Exchange the configured credentials for an access token and store it.
 ///
-/// Re-run on every reconnect rather than once at `connect`: the token has a TTL
-/// measured in hours, and a client that reconnects after a long outage would
-/// otherwise present an expired one and see every request rejected.
+/// Runs at `connect`, on every reconnect, and again whenever the TTL is about to
+/// run out (see `headers_for_request`). Reconnecting is not enough on its own:
+/// a client whose link stays up for longer than the token lives would otherwise
+/// keep presenting an expired one and see every request rejected.
 async fn Core::refresh_headers(self : Core) -> Unit raise @types.NacosError {
   match self.options.auth {
-    @types.NoAuth => self.headers.val = Map([])
+    @types.NoAuth => {
+      self.headers.val = Map([])
+      self.token_refresh_at.val = None
+    }
     @types.UsernamePassword(user, secret) => {
       let addr = self.current_addr()
       let session = @auth.login(
@@ -139,8 +143,35 @@ async fn Core::refresh_headers(self : Core) -> Unit raise @types.NacosError {
         headers["accessToken"] = session.access_token
       }
       self.headers.val = headers
+      // Renew a minute before the server would reject it. `tokenTtl` is in
+      // seconds and `-1` means the server has expiry disabled, so anything
+      // non-positive leaves nothing to schedule.
+      let ttl_ms = session.token_ttl_seconds * 1000L
+      self.token_refresh_at.val = if ttl_ms <= 0L {
+        None
+      } else {
+        let margin = if ttl_ms > 120000L { 60000L } else { ttl_ms / 2L }
+        Some(@async.now() + ttl_ms - margin)
+      }
     }
   }
+}
+
+///|
+/// Headers for one outgoing request, renewing the token first when it is due.
+///
+/// A Nacos token lives five hours by default and the server checks it on every
+/// request, so a long-lived idle connection would otherwise start failing every
+/// call once the TTL passed — with no disconnect to trigger the reconnect-time
+/// login. Checking on the request path is cheap and cannot drift from a timer.
+async fn Core::headers_for_request(
+  self : Core,
+) -> Map[String, String] raise @types.NacosError {
+  match self.token_refresh_at.val {
+    Some(refresh_at) => if @async.now() >= refresh_at { self.refresh_headers() }
+    None => ()
+  }
+  self.headers.val
 }
 
 ///|
@@ -388,8 +419,11 @@ pub async fn Connection::request_payload(
   timeout_ms : Int32,
 ) -> @protocol.Payload raise @types.NacosError {
   let link = self.core.await_link(timeout_ms)
+  // May refresh the access token; that failure is this request's failure, and
+  // is clearer than sending a credential the server is about to reject.
+  let headers = self.core.headers_for_request()
   let result : Result[@protocol.Payload, @types.NacosError] = Ok(
-    unary_call(link.channel, type_name, body, self.core.headers.val, timeout_ms),
+    unary_call(link.channel, type_name, body, headers, timeout_ms),
   ) catch {
     err => Err(err)
   }

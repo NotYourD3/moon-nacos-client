@@ -1,6 +1,6 @@
-# moon-nacos-client 设计文档（v0.2 · P1/P2 已实现）
+# moon-nacos-client 设计文档（v0.3 · P1–P3 已实现）
 
-> 状态：**P1、P2 已实现并在 Nacos 2.4.3 上验证**；P3 未开始。本文既是实现依据，也是
+> 状态：**P1、P2、P3 已实现并在 Nacos 2.4.3 上验证**。本文既是实现依据，也是
 > 与真实服务端对照后的偏差记录（见 §8.6、§8.7）。  
 > 目标：作为后续实现的唯一依据；任何偏离需先改本文。
 
@@ -293,7 +293,7 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
   - 响应 JSON：`{"accessToken":"...","tokenTtl":18000,"globalAdmin":true,"username":"nacos"}`。
   - 新版服务端另有 `POST /v3/auth/user/login`；首版打 v1（2.x/3.x 都保留兼容）。
 - 后续每个请求把 token 放进 **Payload metadata 的 `headers`**，键名 `accessToken`（默认 auth 插件的 `identityNames` 之一）。
-- `tokenTtl` 是秒级 TTL；剩余 < 10% 时**单飞刷新**（并发请求共享一次刷新），刷新失败不清空旧 token（旧 token 可能仍有效）。
+- `tokenTtl` 是秒级 TTL；发送请求前检查，**到期前 60s（TTL 很短时取一半）重新登录**。并发请求可能各登录一次——登录是幂等的，代价远小于引入一把刷新锁；刷新失败则本次请求报错，不带着过期 token 发出去。
 - 登录失败 → `NacosError::Auth`；未配置鉴权则跳过（服务端未开启鉴权时登录会 403，此时按「无需鉴权」处理并记一次警告）。
 
 ### 5.4 请求/响应关联
@@ -468,7 +468,7 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 
 - `cmd/discovery`：查询 1 个实例 → 另一连接注册后收到 2 个实例的推送 → 注销后收到 1 个实例的推送，独立查询同为 1 个。
 - `cmd/naming_reconnect`：杀掉服务端 → `link lost`、`instances=0`、`failures=1` → 重启后 `generation 1 → 2`、`failures=0`、实例回到 2 个，并收到含两个实例的推送（注册与订阅都已重放）。
-- 149 个用例无需服务端，覆盖协议编解码、注册表去重、加权选择、推空保护。
+- 154 个用例无需服务端，覆盖协议编解码、注册表去重、加权选择、推空保护。
 
 ---
 
@@ -640,7 +640,7 @@ supervisor 可能正睡在 30s 的退避里，一个必须返回的 task group �
 - **协议编解码测试**：字段级 golden 报文往返，逐字段对齐 `alibaba/nacos/api/.../naming/remote/{request,response}`。
 - **集成测试**：CI 不依赖外部 Nacos；真机示例需自备 2.4.3。`cmd/discovery` 跑命名闭环，`cmd/naming_reconnect` 跑断电重启。
 - **真机冒烟**：`cmd/smoke` 对着真实 Nacos 2.4.3 验证握手全链路（ServerCheck → bi-stream setup → unary → 推送流），输出走 stderr，配合 `timeout` 运行（原因见 §9.1）。
-- **CI**：`moon fmt --check`、`moon check`、`moon test`；矩阵 Linux + macOS（Windows 工具链安装脚本拒绝 MINGW64，见 workflow 注释）。当前 **149 个用例**全部通过。
+- **CI**：`moon fmt --check`、`moon check`、`moon test`；矩阵 Linux + macOS（Windows 工具链安装脚本拒绝 MINGW64，见 workflow 注释）。当前 **154 个用例**全部通过。
 
 ---
 

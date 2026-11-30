@@ -44,6 +44,14 @@ priv struct Core {
   /// Rebuilt on every reconnect when credentials are configured: the access
   /// token has a TTL and the server checks it per request.
   headers : Ref[Map[String, String]]
+  /// When the access token should be renewed, in milliseconds on the
+  /// `@async.now()` clock. `None` when auth is off or the server reported no
+  /// TTL, in which case there is nothing to schedule.
+  ///
+  /// Checked before every request, not on a timer: a client can sit idle for
+  /// hours, and the first request after the token expires is exactly the one
+  /// that must not go out with a stale credential.
+  token_refresh_at : Ref[Int64?]
   /// Business pushes read off the stream by the dispatcher, waiting for
   /// `next_push`. Unbounded on purpose: the alternative is dropping config
   /// changes when a caller is slow, and a missed change is worse than a little
@@ -87,6 +95,7 @@ fn Core::new(options : @types.NacosOptions) -> Core {
     link: Ref(None),
     generation: Ref(0),
     headers: Ref(Map([])),
+    token_refresh_at: Ref(None),
     pushes: @aqueue.Queue(kind=@aqueue.Unbounded),
     naming_pushes: @aqueue.Queue(kind=@aqueue.Unbounded),
     wake: @cond_var.Cond::Cond(),

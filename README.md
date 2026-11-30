@@ -23,7 +23,7 @@ implement one.
 
 | Phase | Capability | State |
 |-------|------------|-------|
-| P1 | gRPC long connection, address resolution, handshake, username/password login, request–response correlation | done |
+| P1 | gRPC long connection, address resolution, handshake, username/password login with token renewal before expiry, request–response correlation | done |
 | P1 | Automatic reconnect: exponential backoff with jitter, server failover, liveness heartbeat, subscription restore | done |
 | P2 | Config: `get_config` / `publish_config` / `publish_config_cas` / `remove_config`, `subscribe` + push-driven change events, in-memory snapshot fallback | done |
 | P3 | Naming: register/deregister, `get_all_instances` / `select_instances` / `select_one`, weighted pick, instance pushes, empty-push guard, replay after reconnect | done |
@@ -181,6 +181,9 @@ moon check
 moon test
 moon fmt --check
 ```
+
+CI runs exactly these four steps on Ubuntu and macOS for every push to `main`; the badge
+at the top of this file reflects the latest run. Locally, 154 tests pass without a server.
 
 The examples need a running server:
 

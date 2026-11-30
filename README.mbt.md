@@ -23,16 +23,17 @@ implement one.
 
 | Phase | Capability | State |
 |-------|------------|-------|
-| P1 | gRPC long connection, address resolution, handshake, username/password login, request–response correlation | done |
+| P1 | gRPC long connection, address resolution, handshake, username/password login with token renewal before expiry, request–response correlation | done |
 | P1 | Automatic reconnect: exponential backoff with jitter, server failover, liveness heartbeat, subscription restore | done |
 | P2 | Config: `get_config` / `publish_config` / `publish_config_cas` / `remove_config`, `subscribe` + push-driven change events, in-memory snapshot fallback | done |
 | P3 | Naming: register/deregister, `get_all_instances` / `select_instances` / `select_one`, weighted pick, instance pushes, empty-push guard, replay after reconnect | done |
-| — | Stretch: HTTP fallback transport, TLS, persistent instances, on-disk snapshot | not started |
+| — | Stretch: on-disk snapshot (`save_snapshot` / `load_snapshot`) | done |
+| — | Stretch: HTTP fallback transport, TLS, persistent instances | not started |
 
 Verified against a live **Nacos 2.4.3** (standalone): the config round trip, the naming
 round trip (register → query → subscribe → two-instance push → deregister), and a full
 outage — server killed, restarted, client reconnected on its own and both the registration
-and the subscription came back. 149 tests run without a server; the `cmd/*` examples are
+and the subscription came back. 154 tests run without a server; the `cmd/*` examples are
 the ones that need one.
 
 ## Quick start
