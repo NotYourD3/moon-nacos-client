@@ -448,7 +448,7 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 ### 7.3 本地服务视图与推空保护
 
 - 订阅后维护 `service → last known instances`，键是 `namespace@@group@@service`：`ServiceKey::to_string` 会丢掉 namespace，不能直接拿来当键。
-- **推空保护**：收到空列表时保留上次非空视图，并在 `ServiceChange::empty_push_ignored` 上置位，由调用方决定是否采信；没有 `allow_empty` 开关。
+- **推空保护**：收到空列表时先回查一次服务端（`get_all_instances`，`healthyOnly=true`）消歧——订阅刚建立时服务端可能先推空，而服务缩容到 0 也会推空。回查非空则保留视图并置 `ServiceChange::empty_push_ignored`；回查也为空则认定真的没实例，清空视图并正常上报空变更，避免调用方长期拨死地址。没有 `allow_empty` 开关。
 - 视图是「最后已知」，非权威。重连后的 `replay()` 用重订阅应答里的列表刷新视图，避免把断线期间已被服务端清掉的 ephemeral 地址继续发出去。
 
 ### 7.4 负载均衡规则
@@ -461,7 +461,7 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 - [x] 注册实例后，另一个连接能 `get_all_instances` 看到。
 - [x] 实例增减后列表在预期时间内更新（含推送），并用独立查询核对。
 - [x] `weighted_pick` 在固定 roll 下分区可验；全部不可选返回 `None`。
-- [x] 推空保护生效（空推送保留视图并置 `empty_push_ignored`）。
+- [x] 推空保护生效（空推送回查服务端消歧：非空则保留视图并置 `empty_push_ignored`，确认为空则清空视图）。
 - [x] 重连后实例自动重注册、订阅自动恢复。
 
 真机记录（Nacos 2.4.3 standalone）：
