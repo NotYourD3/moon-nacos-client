@@ -618,6 +618,11 @@ Nacos 推送配置变更后，**服务端在等一个 `ConfigChangeNotifyRespons
 supervisor 可能正睡在 30s 的退避里，一个必须返回的 task group 等不起。这四个任务里唯一
 不可打断的仍是读泵，因为它阻塞在 socket 读上。
 
+`close()` 另有一处主动唤醒：把 `pushes` / `naming_pushes` 两个队列一并 `close()`，正阻塞在
+`next_push` / `next_naming_push` 里的协程会立刻以 `QueueAlreadyClosed` 返回，两个 reader 把它
+翻译成 `NacosError::Closed`。这样**业务侧**的阻塞读不必等满 `timeout_ms`；仍不可打断的只有
+socket 上的读泵本身。
+
 对使用方式的影响（写进 README 与示例注释）：
 
 1. 客户端定位为**进程级长生命周期对象**，与官方 Java/Go SDK 一致——关掉进程即释放，不需要 join 读泵。

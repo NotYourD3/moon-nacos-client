@@ -7,11 +7,13 @@
 //   off the socket for as long as it lives, and MoonBit has no unstructured
 //   spawn — the group is the only thing that can own that task. The consequence
 //   is that a client must not outlive the group that created it.
-// - `close` returns immediately but does not unblock the reader. See
-//   `Connection::close` and `docs/DESIGN.md` §9.1: after closing, the enclosing
-//   `with_task_group` still waits for the server's side to drop. Callers that
-//   need a prompt exit should not put the client inside a group they must return
-//   from.
+// - `close` unblocks callers parked in `next_change` / `next_push` immediately
+//   (the push queues are closed, so a waiting read raises `NacosError::Closed`
+//   instead of sitting out its timeout), but it cannot unblock the frame reader
+//   parked on the socket. See `Connection::close` and `docs/DESIGN.md` §9.1:
+//   after closing, the enclosing `with_task_group` still waits for the server's
+//   side to drop. Callers that need a prompt exit should not put the client
+//   inside a group they must return from.
 
 ///|
 /// Re-exported so callers can name the types the API uses without importing the

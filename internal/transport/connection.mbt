@@ -607,6 +607,15 @@ pub fn Connection::close(self : Connection) -> Unit {
   }
   // Wake anything parked on `await_link` or `next_push` so it sees `closed`
   // rather than waiting out its timeout.
+  //
+  // `await_link` polls the flag every 10ms, but `next_push` /
+  // `next_naming_push` park on the queue itself; closing the queues makes a
+  // waiting `get` fail immediately (draining whatever is already buffered),
+  // which both readers turn into `NacosError::Closed`. Without this a
+  // `next_push(30_000)` would keep an enclosing task group alive for the full
+  // timeout after `close()`.
+  self.core.pushes.close()
+  self.core.naming_pushes.close()
   self.core.wake.broadcast()
 }
 
