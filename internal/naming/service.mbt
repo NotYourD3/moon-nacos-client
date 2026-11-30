@@ -367,15 +367,20 @@ pub async fn NamingService::next_change(
             let mut instances = notify.instances
             let mut ignored = false
             if instances.length() == 0 {
-              // Empty push: keep the last view when there is one. See
-              // `ServiceChange::empty_push_ignored`.
-              match self.views.get(view_key) {
-                Some(previous) =>
-                  if previous.length() > 0 {
-                    instances = previous
-                    ignored = true
-                  }
-                None => ()
+              // An empty push is ambiguous: right after a subscribe the server
+              // may push before it has loaded the service, but a service that
+              // really shrank to zero pushes empty too. Ask the server which it
+              // is, rather than keeping the last view forever.
+              let current = self.get_all_instances(key, "", true) catch {
+                _ => []
+              }
+              if current.length() > 0 {
+                instances = current
+                ignored = true
+              } else {
+                // Confirmed empty: drop the stale view so a caller that trusts
+                // `next_change` stops dialing dead addresses.
+                self.views[view_key] = []
               }
             } else {
               self.views[view_key] = instances
