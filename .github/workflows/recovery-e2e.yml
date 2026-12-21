@@ -1,0 +1,60 @@
+name: Recovery E2E (manual)
+
+# The November review failed on a case unit tests cannot see: a process that
+# registers an instance and then goes idle never re-registers it after a
+# reconnect, so an independent client cannot discover the service. This job
+# runs the exact two-process scenario against a real Nacos 2.4.3. It is manual
+# (and not part of the normal push CI) because it downloads a server and takes
+# about a minute; run it before every release or after touching transport,
+# naming registration or subscription restore.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'client.mbt'
+      - 'internal/transport/**'
+      - 'internal/naming/**'
+      - 'internal/config/**'
+      - 'cmd/recovery_provider/**'
+      - 'cmd/recovery_observer/**'
+      - 'scripts/e2e_recovery.sh'
+
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit
+        shell: bash
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify toolchain
+        run: moon version --all
+
+      - name: Update dependencies
+        run: moon update
+
+      - name: Install Nacos 2.4.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEST="$(cd .. && pwd)/.nacos-tmp"
+          mkdir -p "$DEST"
+          curl -fsSL -o "$DEST/nacos.zip" \
+            https://github.com/alibaba/nacos/releases/download/2.4.3/nacos-server-2.4.3.zip
+          unzip -q "$DEST/nacos.zip" -d "$DEST"
+          test -f "$DEST/nacos/target/nacos-server.jar"
+
+      - name: Two-process recovery audit
+        shell: bash
+        run: bash scripts/e2e_recovery.sh

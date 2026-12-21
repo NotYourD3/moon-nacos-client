@@ -1,9 +1,12 @@
 // Prove that naming state survives a server restart.
 //
 // Run this against a live Nacos, stop the server while it is running, then
-// start it again. Nothing here re-registers by hand: `NamingService::restore`
-// notices the connection generation moved and replays both the registration and
-// the subscription.
+// start it again. Nothing here re-registers by hand: the client's recovery task
+// watches for a rebuilt link and replays registrations and subscriptions on
+// its own. The lazy `restore` in this loop is only a backstop.
+//
+// For the stricter two-process check (a provider that never calls the naming
+// API again, observed by a separate process), see `scripts/e2e_recovery.sh`.
 //
 // What a healthy run looks like:
 //
@@ -117,8 +120,8 @@ async fn main {
           "peer registered " + second.to_string() + " -> " + added.to_string(),
         )
       }
-      // `next_instance_change` runs `restore` before waiting, so the loop
-      // itself is what drives the replay — no explicit call is needed.
+      // `next_instance_change` also runs `restore` as a lazy backstop. The
+      // background recovery task normally got there first.
       let next = naming.next_instance_change(200) catch { _ => None }
       match next {
         Some(change) =>

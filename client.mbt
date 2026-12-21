@@ -48,6 +48,78 @@ pub struct NacosClient {
   connection : @transport.Connection
   config : @config.ConfigService
   naming : @naming.NamingService
+  /// Replay attempts that failed since `connect`. A link that is up but whose
+  /// registrations cannot be restored is otherwise invisible to health checks.
+  replay_failures : Ref[Int32]
+  /// Why the last replay failed, or `""` while it succeeds.
+  last_replay_error : Ref[String]
+}
+
+///|
+/// How long to wait before retrying a failed replay after a reconnect.
+///
+/// A link is only published after a successful handshake, so the transport is
+/// up when this fires; what can still fail is the replay itself (the server
+/// ejecting a new link, a transient request error). Retrying is safe because
+/// both replays are idempotent, and leaving a half-replayed state behind is
+/// exactly the failure the review caught.
+const REPLAY_RETRY_MS : Int32 = 1000
+
+///|
+/// Replay server-side state on every reconnect, with no application traffic
+/// required to trigger it.
+///
+/// This task exists because the lazy checks in `NamingService::restore` and
+/// `ConfigService::restore_listeners` only run when somebody calls an API. A
+/// process that registers a service and then serves traffic never calls the
+/// naming API again, so after a reconnect its ephemeral instance would be gone
+/// from every other process's discovery view while it kept running happily.
+async fn recovery_loop(
+  connection : @transport.Connection,
+  config : @config.ConfigService,
+  naming : @naming.NamingService,
+  replay_failures : Ref[Int32],
+  last_replay_error : Ref[String],
+) -> Unit {
+  while !connection.is_closed() {
+    let event : Result[Int32, @types.NacosError] = Ok(
+      connection.next_generation(),
+    ) catch {
+      err => Err(err)
+    }
+    match event {
+      Err(_) => break
+      Ok(_) => ()
+    }
+    // Registrations first, then subscriptions. Keep trying until both sides
+    // agree with the new generation; a single attempt can fail while the link
+    // is being torn down again.
+    while !connection.is_closed() {
+      let names : Result[Unit, @types.NacosError] = Ok(naming.replay_all()) catch {
+        err => Err(err)
+      }
+      let configs : Result[Array[@types.ConfigKey], @types.NacosError] = Ok(
+        config.resubscribe_all(),
+      ) catch {
+        err => Err(err)
+      }
+      match (names, configs) {
+        (Ok(_), Ok(_)) => break
+        _ => {
+          replay_failures.val += 1
+          last_replay_error.val = match names {
+            Err(err) => err.to_string()
+            Ok(_) =>
+              match configs {
+                Err(err) => err.to_string()
+                Ok(_) => ""
+              }
+          }
+          @async.sleep(REPLAY_RETRY_MS)
+        }
+      }
+    }
+  }
 }
 
 ///|
@@ -112,7 +184,21 @@ pub async fn[G] NacosClient::connect(
     options.namespace_id,
     options.request_timeout_ms,
   )
-  { connection, config, naming, }
+  // Dedicated recovery task: lazy restore is a backstop for callers that touch
+  // the API after a reconnect, not a substitute for restoring state on the
+  // reconnect itself. `close()` closes the generation queue, so this task
+  // exits even if the client is idle at shutdown.
+  let replay_failures = Ref(0)
+  let last_replay_error = Ref("")
+  let _ = group.spawn(
+    () => {
+      recovery_loop(
+        connection, config, naming, replay_failures, last_replay_error,
+      )
+    },
+    no_wait=true,
+  )
+  { connection, config, naming, replay_failures, last_replay_error, }
 }
 
 ///|
@@ -170,6 +256,22 @@ pub fn NacosClient::consecutive_failures(self : NacosClient) -> Int32 {
 /// The reason the last reconnect attempt failed, or `""` if none has.
 pub fn NacosClient::last_reconnect_error(self : NacosClient) -> String {
   self.connection.last_reconnect_error()
+}
+
+///|
+/// Failed replay attempts since `connect`, including retries.
+///
+/// `consecutive_failures` only sees the transport; it stays at zero when the
+/// link is alive but the server rejected a re-registration. A nonzero value
+/// here means discovery state may be missing even though the client is up.
+pub fn NacosClient::replay_failures(self : NacosClient) -> Int32 {
+  self.replay_failures.val
+}
+
+///|
+/// The reason the last replay failed, or `""` if none has.
+pub fn NacosClient::last_replay_error(self : NacosClient) -> String {
+  self.last_replay_error.val
 }
 
 ///|

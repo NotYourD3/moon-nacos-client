@@ -41,6 +41,15 @@ priv struct Core {
   addr_index : Ref[Int32]
   link : Ref[Link?]
   generation : Ref[Int32]
+  /// One event per published link, carrying its generation.
+  ///
+  /// `generation` alone is only useful to a caller that actually makes another
+  /// request: service discovery found out the hard way that a process which
+  /// registered an instance and then went idle never learns that the server
+  /// dropped it. This queue is the *push* half of that signal — the recovery
+  /// task parked on it re-registers instances and listeners immediately after
+  /// a new link is installed, without waiting for application traffic.
+  generation_events : @aqueue.Queue[Int32]
   /// Rebuilt on every reconnect when credentials are configured: the access
   /// token has a TTL and the server checks it per request.
   headers : Ref[Map[String, String]]
@@ -94,6 +103,7 @@ fn Core::new(options : @types.NacosOptions) -> Core {
     addr_index: Ref(0),
     link: Ref(None),
     generation: Ref(0),
+    generation_events: @aqueue.Queue(kind=@aqueue.Unbounded),
     headers: Ref(Map([])),
     token_refresh_at: Ref(None),
     pushes: @aqueue.Queue(kind=@aqueue.Unbounded),
@@ -136,13 +146,17 @@ fn Core::mark_lost(self : Core, generation : Int32) -> Unit {
 /// Cancelling the old pump matters even though it is usually already dead: a
 /// `ConnectResetRequest` replaces a *healthy* link, and its pump would otherwise
 /// keep reading frames for a stream nobody will ever look at again.
-fn Core::install(self : Core, next : Link) -> Unit {
+async fn Core::install(self : Core, next : Link) -> Unit noraise {
   match self.link.val {
     Some(previous) => previous.pump.cancel()
     None => ()
   }
   self.generation.val = next.generation
   self.link.val = Some(next)
+  // Do not fail a reconnect because nobody is waiting: the queue is unbounded,
+  // and a signal with no reader is simply picked up by the recovery task when
+  // it starts. Dropping this event would leave server-side state unreplayable.
+  let _ = self.generation_events.put(next.generation) catch { _ => () }
   self.wake.broadcast()
 }
 

@@ -356,6 +356,12 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 **redo 由 L3 自己做，L1 不认业务语义**。`Connection::generation()` 每次成功连接 +1，
 配置层比对它就知道服务端的监听表已经作废，于是重新注册。这条分界让 L1 不必知道「订阅」是什么。
 
+但「比对 generation」如果只在下一次 API 调用时发生，就会出现一个**没有任何调用方的缺口**：
+注册完服务后只处理业务流量的进程，在重连后永远不会回放，独立客户端再也发现不了它。
+因此 L1 额外提供一个 `Connection::next_generation()` 事件队列：每次 `install()` 发布一条事件，
+`NacosClient::connect` 里起的恢复任务立刻重放命名注册/订阅与配置监听，失败每秒重试直到成功。
+L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自愈）。
+
 ### 5.7 关闭语义
 
 - `close()`：置 `closed` → 取消 superv/心跳/分发三个任务 → 取消读泵 → 关闭 channel → 广播唤醒所有等待者。
@@ -432,11 +438,11 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 门面是 `NacosClient::naming()` 返回的 `NamingClient`，状态在
 `internal/naming/{service,registry,select}.mbt`。
 
-- `register_instance` / `deregister_instance`：注册/注销实例；`ephemeral=true` 时连接断开由服务端清理，重连后由 `restore` 重放。
+- `register_instance` / `deregister_instance`：注册/注销实例；`ephemeral=true` 时连接断开由服务端清理，重连后由恢复任务主动重放（`restore` 是兜底）。
 - `get_all_instances` / `get_all_instances_in`：返回实例列表，可按 `clusters`、`healthy_only` 过滤。
 - `select_instances` / `select_one`：前者过滤 `healthy && enabled && weight>0`，后者按权重取一个，无可用返回 `None`。
 - `subscribe` / `unsubscribe`：`subscribe` **返回当前实例列表**作为订阅者的初始值，推送由 `next_instance_change` 拉取；推空保护见 §7.3。
-- `replay_all`：显式重放全部注册与订阅，失败会抛出；正常路径由 `restore` 按 generation 自动完成且吞掉失败。
+- `replay_all`：显式重放全部注册与订阅，失败会抛出；正常路径由恢复任务在重连时调用，`restore` 按 generation 懒检查作为兜底且吞掉失败。
 
 ### 7.2 实例模型规则
 
@@ -449,7 +455,7 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 
 - 订阅后维护 `service → last known instances`，键是 `namespace@@group@@service`：`ServiceKey::to_string` 会丢掉 namespace，不能直接拿来当键。
 - **推空保护**：收到空列表时先回查一次服务端（`get_all_instances`，`healthyOnly=true`）消歧——订阅刚建立时服务端可能先推空，而服务缩容到 0 也会推空。回查非空则保留视图并置 `ServiceChange::empty_push_ignored`；回查也为空则认定真的没实例，清空视图并正常上报空变更，避免调用方长期拨死地址。没有 `allow_empty` 开关。
-- 视图是「最后已知」，非权威。重连后的 `replay()` 用重订阅应答里的列表刷新视图，避免把断线期间已被服务端清掉的 ephemeral 地址继续发出去。
+- 视图是「最后已知」，非权威。重连后的 `replay()` 用重订阅应答里的列表刷新视图，避免把断线期间已被服务端清掉的 ephemeral 地址继续发出去；应答为空时也必须把视图清空。
 
 ### 7.4 负载均衡规则
 
@@ -462,13 +468,14 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 - [x] 实例增减后列表在预期时间内更新（含推送），并用独立查询核对。
 - [x] `weighted_pick` 在固定 roll 下分区可验；全部不可选返回 `None`。
 - [x] 推空保护生效（空推送回查服务端消歧：非空则保留视图并置 `empty_push_ignored`，确认为空则清空视图）。
-- [x] 重连后实例自动重注册、订阅自动恢复。
+- [x] 重连后实例自动重注册、订阅自动恢复。**必须**用双进程验证：注册方注册后不再调用任何命名 API，独立进程在服务端重启后仍能发现实例（`scripts/e2e_recovery.sh`）。
 
 真机记录（Nacos 2.4.3 standalone）：
 
 - `cmd/discovery`：查询 1 个实例 → 另一连接注册后收到 2 个实例的推送 → 注销后收到 1 个实例的推送，独立查询同为 1 个。
 - `cmd/naming_reconnect`：杀掉服务端 → `link lost`、`instances=0`、`failures=1` → 重启后 `generation 1 → 2`、`failures=0`、实例回到 2 个，并收到含两个实例的推送（注册与订阅都已重放）。
 - 154 个用例无需服务端，覆盖协议编解码、注册表去重、加权选择、推空保护。
+- `scripts/e2e_recovery.sh`：两个独立进程 + 服务端重启。注册方日志只有 `generation 1 -> 2`（没有任何命名 API 调用），观察方日志在重启后从 `OBSERVED 0` 恢复为 `OBSERVED 1`。这是十一月评审失败项的回归测试。
 
 ---
 

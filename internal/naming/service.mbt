@@ -273,10 +273,9 @@ async fn NamingService::replay(
     // A re-subscribe answers with the list the server has *now*. Use it: the
     // server dropped every ephemeral instance while we were disconnected, so
     // the pre-outage view is stale, and the empty-push guard would otherwise
-    // keep handing out addresses that no longer exist.
-    if instances.length() > 0 {
-      self.views[view_key_of(subscription.key)] = instances
-    }
+    // keep handing out addresses that no longer exist. An empty answer must be
+    // stored too — that is how the view learns a service has no live instances.
+    self.views[view_key_of(subscription.key)] = instances
   }
   self.synced_generation.val = self.connection.generation()
 }

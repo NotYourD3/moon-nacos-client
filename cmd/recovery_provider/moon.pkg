@@ -1,0 +1,13 @@
+// Provider half of the two-process recovery audit.
+// Registers one instance and then touches no naming API at all — that silence
+// is what the review scenario requires: a service process that keeps serving
+// traffic without ever querying discovery again.
+
+supported_targets = "native"
+
+import {
+  "NotYourD3/moon-nacos-client",
+  "moonbitlang/async",
+}
+
+pkgtype(kind: "executable")

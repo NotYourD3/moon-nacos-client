@@ -7,6 +7,7 @@ import {
   "NotYourD3/moon-nacos-client/internal/transport",
   "NotYourD3/moon-nacos-client/types",
   "moonbitlang/async",
+  "moonbitlang/core/ref",
 }
 
 // Values
@@ -34,6 +35,8 @@ pub struct NacosClient {
   connection : @transport.Connection
   config : @config.ConfigService
   naming : @naming.NamingService
+  replay_failures : @ref.Ref[Int32]
+  last_replay_error : @ref.Ref[String]
 }
 pub fn NacosClient::close(Self) -> Unit
 pub fn NacosClient::config(Self) -> ConfigClient
@@ -43,7 +46,9 @@ pub fn NacosClient::generation(Self) -> Int32
 pub fn NacosClient::is_closed(Self) -> Bool
 pub fn NacosClient::is_connected(Self) -> Bool
 pub fn NacosClient::last_reconnect_error(Self) -> String
+pub fn NacosClient::last_replay_error(Self) -> String
 pub fn NacosClient::naming(Self) -> NamingClient
+pub fn NacosClient::replay_failures(Self) -> Int32
 pub fn NacosClient::server_addr(Self) -> String
 
 pub struct NamingClient {

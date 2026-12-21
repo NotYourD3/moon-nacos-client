@@ -549,6 +549,21 @@ pub fn Connection::generation(self : Connection) -> Int32 {
 }
 
 ///|
+/// Wait for the next successfully installed link and return its generation.
+///
+/// Unlike `generation`, which a caller has to poll, this is the notification
+/// the recovery task uses to replay server-side state as soon as a reconnect
+/// completes. Closing the connection also closes the queue, which wakes the
+/// waiter with an error rather than leaving a task parked forever.
+pub async fn Connection::next_generation(
+  self : Connection,
+) -> Int32 raise @types.NacosError {
+  self.core.generation_events.get() catch {
+    _ => raise @types.NacosError::Closed
+  }
+}
+
+///|
 /// Consecutive failed reconnect attempts; 0 while connected or after a success.
 ///
 /// A number that keeps climbing is the difference between "the server blinked"
@@ -616,6 +631,7 @@ pub fn Connection::close(self : Connection) -> Unit {
   // timeout after `close()`.
   self.core.pushes.close()
   self.core.naming_pushes.close()
+  self.core.generation_events.close()
   self.core.wake.broadcast()
 }
 

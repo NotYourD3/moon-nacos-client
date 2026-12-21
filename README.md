@@ -159,6 +159,9 @@ cmd/example/             # full config round trip against a real server
 cmd/reconnect/           # config side: survives a server restart
 cmd/discovery/           # naming round trip against a real server
 cmd/naming_reconnect/    # naming side: survives a server restart
+cmd/recovery_provider/   # two-process audit: registers once, then stays silent
+cmd/recovery_observer/   # two-process audit: independent discovery client
+scripts/e2e_recovery.sh  # kills/restarts Nacos and checks the above pair
 ```
 
 `metadata.type` on each payload names the request class, and the body is **JSON text**, not
@@ -184,6 +187,15 @@ moon fmt --check
 
 CI runs exactly these four steps on Ubuntu and macOS for every push to `main`; the badge
 at the top of this file reflects the latest run. Locally, 154 tests pass without a server.
+
+Server-side state is restored **on the reconnect itself**, not on the next application
+call: the transport publishes a generation event for every newly installed link and the
+client's recovery task re-registers instances and listeners immediately, retrying until
+both succeed. The lazy checks in `restore` remain as a backstop. `NacosClient::replay_failures()`
+and `last_replay_error()` expose replay failures that transport health checks cannot see.
+`bash scripts/e2e_recovery.sh`
+reproduces the strict two-process case (a silent provider + an independent observer across
+a Nacos restart) and is the regression test for the failure the November review found.
 
 The examples need a running server:
 

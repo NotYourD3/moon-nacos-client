@@ -1,0 +1,10 @@
+// Observer half of the two-process recovery audit.
+
+supported_targets = "native"
+
+import {
+  "NotYourD3/moon-nacos-client",
+  "moonbitlang/async",
+}
+
+pkgtype(kind: "executable")
