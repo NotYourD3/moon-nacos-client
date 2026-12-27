@@ -180,6 +180,7 @@ internal/
   auth/                  # HTTP login -> access token
   config/                # reads, writes, subscriptions, snapshot
   naming/                # registrations, subscriptions, replay registry, weighted pick
+cmd/main/                # minimal quick-start: config + register + discovery + deregister
 cmd/smoke/               # handshake check against a real server
 cmd/example/             # full config round trip against a real server
 cmd/reconnect/           # config side: survives a server restart
@@ -227,6 +228,7 @@ The examples need a running server:
 
 ```bash
 startup.cmd -m standalone            # in the Nacos distribution
+timeout 30 moon run cmd/main                # minimal quick-start
 timeout 60 moon run cmd/example
 timeout 60 moon run cmd/discovery
 timeout 400 moon run cmd/reconnect          # kill and restart the server while it runs

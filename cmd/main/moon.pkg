@@ -1,5 +1,10 @@
-// import {
-//   "username/moon-nacos-client" @lib,
-// }
+// The quick-start example from README.md: one client, config and naming.
+
+supported_targets = "native"
+
+import {
+  "NotYourD3/moon-nacos-client",
+  "moonbitlang/async",
+}
 
 pkgtype(kind: "executable")
