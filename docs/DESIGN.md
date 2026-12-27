@@ -389,6 +389,8 @@ L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自�
 | `remove_config` | `ConfigRemoveRequest` | 幂等；服务端对不存在返回 300，放行 |
 | `subscribe` | `ConfigBatchListenRequest` | 返回「已经不一致」的 key，即初始值来源 |
 | `next_change` | 推送 `ConfigChangeNotifyRequest` | 只带 key，必须回查内容 |
+| `add_listener` | 同 `subscribe` + 回查 | 注册回调并把当前值立即投递一次；一 key 一回调，重复添加替换 |
+| `remove_listener` | 同 `unsubscribe` | 先注销订阅再摘回调，失败时两侧状态仍一致 |
 
 ### 6.2 读的三种结果
 
@@ -415,7 +417,10 @@ L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自�
 - 登记表由服务端按连接保存，连接一断全丢 → `resubscribe_all` 重建，并返回断线期间变更的
   key（唯一可能被漏掉的地方）。
 - 重复订阅必须幂等，否则一次变更触发两次回调。
-- `next_change` 只允许单一读者：所有调用共享同一条 push 流。
+- `next_change` 只允许单一读者：所有调用共享同一条 push 流。回调式监听与 `next_change`
+  共用同一条分发链路：`NacosClient::connect` 启动的 dispatcher 是 push 流的唯一消费者，
+  收到通知后既写入 `pushed_changes`（供 `next_change` 弹出）又在有回调时回查内容并调用回调。
+  回调重读失败不回传 `None`（「问不到」≠「已删除」），而是进重试队列待下一轮分发。
 - 读成功后回写 md5 到登记表；不回写不会丢事件，但会让下次 listen 把每个订阅都重新报成
   「已变更」。
 
@@ -428,6 +433,9 @@ L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自�
 - [x] 删除不存在的 key 不报错。
 - [x] 断网时快照兜底；服务端说「不存在」时不兜底。
 - [ ] 断网路径的集成测试（需要能模拟服务端不可达，目前只有纯函数级覆盖）。
+- [x] 回调式监听：`add_listener` 立即投递当前值，外部修改触发回调，删除回传 `None`，
+  `remove_listener` 摘除并注销；服务端重启后回调继续生效（`cmd/listener` 与
+  `scripts/e2e_listener.sh`）。
 
 ---
 
@@ -474,8 +482,9 @@ L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自�
 
 - `cmd/discovery`：查询 1 个实例 → 另一连接注册后收到 2 个实例的推送 → 注销后收到 1 个实例的推送，独立查询同为 1 个。
 - `cmd/naming_reconnect`：杀掉服务端 → `link lost`、`instances=0`、`failures=1` → 重启后 `generation 1 → 2`、`failures=0`、实例回到 2 个，并收到含两个实例的推送（注册与订阅都已重放）。
-- 154 个用例无需服务端，覆盖协议编解码、注册表去重、加权选择、推空保护。
+- 158 个用例无需服务端，覆盖协议编解码、注册表去重、加权选择、推空保护。
 - `scripts/e2e_recovery.sh`：两个独立进程 + 服务端重启。注册方日志只有 `generation 1 -> 2`（没有任何命名 API 调用），观察方日志在重启后从 `OBSERVED 0` 恢复为 `OBSERVED 1`。这是十一月评审失败项的回归测试。
+- `scripts/e2e_listener.sh`：回调监听 + 外部 `curl` 修改 + 服务端重启。重启前与重启后的两次修改都由回调收到，进程不重启。
 
 ---
 
@@ -652,7 +661,7 @@ socket 上的读泵本身。
 - **协议编解码测试**：字段级 golden 报文往返，逐字段对齐 `alibaba/nacos/api/.../naming/remote/{request,response}`。
 - **集成测试**：CI 不依赖外部 Nacos；真机示例需自备 2.4.3。`cmd/discovery` 跑命名闭环，`cmd/naming_reconnect` 跑断电重启。
 - **真机冒烟**：`cmd/smoke` 对着真实 Nacos 2.4.3 验证握手全链路（ServerCheck → bi-stream setup → unary → 推送流），输出走 stderr，配合 `timeout` 运行（原因见 §9.1）。
-- **CI**：`moon fmt --check`、`moon check`、`moon test`；矩阵 Linux + macOS（Windows 工具链安装脚本拒绝 MINGW64，见 workflow 注释）。当前 **154 个用例**全部通过。
+- **CI**：`moon fmt --check`、`moon check`、`moon test`；矩阵 Linux + macOS（Windows 工具链安装脚本拒绝 MINGW64，见 workflow 注释）。当前 **158 个用例**全部通过。
 
 ---
 

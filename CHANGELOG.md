@@ -4,6 +4,30 @@ All notable changes to this project are documented here. Versions follow the
 `0.y.z` scheme used on mooncakes.io; `0.1.3` is the December 2026 maintenance
 release.
 
+## 0.1.5 — 2026-12-27
+
+Adds callback-style config listeners.
+
+### Added
+
+- `ConfigClient::add_listener(key, listener)` / `remove_listener(key)` / `listener_count()`
+  and the `ConfigListener = (ConfigKey, ConfigValue?) -> Unit` type. The listener is called
+  with the value re-read after the change; `None` means the config was deleted. The current
+  value is delivered once immediately when it exists. One callback per key (adding again
+  replaces it); `remove_listener` also unsubscribes the key.
+- `NacosClient::connect` now starts a config dispatcher task that owns the push stream: it
+  feeds `next_change` and invokes callbacks, so both styles work on the same client and
+  callbacks survive a reconnect (the subscription is restored like any other).
+- Whitebox tests for the callback registry; `cmd/listener` example; `cmd/listener_watch`
+  plus `scripts/e2e_listener.sh` for the external-edit + server-restart audit.
+
+### Changed
+
+- `ConfigClient::next_change` now reads from the dispatcher's queue instead of the raw push
+  stream; semantics are unchanged (timeout → `None`, closed → `NacosError::Closed`).
+- `NacosClient::close` also wakes a `next_change` waiter immediately.
+- Docs and test count updated (158 tests).
+
 ## 0.1.4 — 2026-12-27
 
 Patch release with no API changes: includes the `moonc 1.0.0-rc3` warning fix

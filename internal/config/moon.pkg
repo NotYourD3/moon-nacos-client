@@ -10,6 +10,8 @@ import {
   "NotYourD3/moon-nacos-client/types",
   "NotYourD3/moon-nacos-client/internal/protocol",
   "NotYourD3/moon-nacos-client/internal/transport",
+  "moonbitlang/async",
+  "moonbitlang/async/aqueue",
   "moonbitlang/async/fs",
   "moonbitlang/core/json",
 }

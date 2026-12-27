@@ -198,6 +198,9 @@ pub async fn[G] NacosClient::connect(
     },
     no_wait=true,
   )
+  // The dispatcher owns the config push stream: it feeds `next_change` and
+  // invokes callback listeners, so both styles share one reader.
+  let _ = group.spawn(() => config.run_dispatcher(), no_wait=true)
   { connection, config, naming, replay_failures, last_replay_error, }
 }
 
@@ -287,6 +290,7 @@ pub fn NacosClient::is_closed(self : NacosClient) -> Bool {
 /// connection and die with it.
 pub fn NacosClient::close(self : NacosClient) -> Unit {
   self.connection.close()
+  self.config.shutdown()
 }
 
 ///|
@@ -373,6 +377,55 @@ pub async fn ConfigClient::unsubscribe(
   key : @types.ConfigKey,
 ) -> Bool raise @types.NacosError {
   self.inner.unsubscribe(key)
+}
+
+///|
+/// Re-exported so callers can spell the callback type.
+pub using @config {type ConfigListener}
+
+///|
+/// Watch a config with a callback instead of a `next_change` loop.
+///
+/// The callback receives the key and the value **after** the change: `None`
+/// means the key was deleted. The current value, when there is one, is handed
+/// to the callback once before this returns, so a service that starts after its
+/// config exists does not wait for the next edit.
+///
+/// One callback per key: adding another replaces the first (and the server-side
+/// subscription is idempotent, so the callback fires once per change). Removing
+/// a callback also unsubscribes the key.
+///
+/// The callback runs on the client's dispatcher task, synchronously — keep it
+/// short and do not call back into this client from inside it (a re-read would
+/// wait for the callback to return). Hand longer work to your own task.
+///
+/// `add_listener` and `next_change` may be used at the same time: every change
+/// still reaches `next_change`, and `next_change` also reports changes the
+/// client caught up on after a reconnect.
+pub async fn ConfigClient::add_listener(
+  self : ConfigClient,
+  key : @types.ConfigKey,
+  listener : @config.ConfigListener,
+) -> Unit raise @types.NacosError {
+  self.inner.add_listener(key, listener)
+}
+
+///|
+/// Detach the callback for a key and stop watching it.
+///
+/// Returns `false` when the key had no callback. Use `unsubscribe` / `subscribe`
+/// for keys you only poll with `next_change`.
+pub async fn ConfigClient::remove_listener(
+  self : ConfigClient,
+  key : @types.ConfigKey,
+) -> Bool raise @types.NacosError {
+  self.inner.remove_listener(key)
+}
+
+///|
+/// How many configs currently have a callback attached.
+pub fn ConfigClient::listener_count(self : ConfigClient) -> Int32 {
+  self.inner.listener_count()
 }
 
 ///|

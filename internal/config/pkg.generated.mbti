@@ -5,6 +5,7 @@ import {
   "NotYourD3/moon-nacos-client/internal/protocol",
   "NotYourD3/moon-nacos-client/internal/transport",
   "NotYourD3/moon-nacos-client/types",
+  "moonbitlang/async/aqueue",
   "moonbitlang/core/ref",
 }
 
@@ -13,6 +14,21 @@ import {
 // Errors
 
 // Types and methods
+pub(all) struct ConfigCallbackEntry {
+  key : @types.ConfigKey
+  listener : (@types.ConfigKey, @types.ConfigValue?) -> Unit
+}
+
+pub struct ConfigCallbackRegistry {
+  entries : Array[ConfigCallbackEntry]
+}
+pub fn ConfigCallbackRegistry::add(Self, @types.ConfigKey, (@types.ConfigKey, @types.ConfigValue?) -> Unit) -> Bool
+pub fn ConfigCallbackRegistry::contains(Self, @types.ConfigKey) -> Bool
+pub fn ConfigCallbackRegistry::find(Self, @types.ConfigKey) -> ((@types.ConfigKey, @types.ConfigValue?) -> Unit)?
+pub fn ConfigCallbackRegistry::new() -> Self
+pub fn ConfigCallbackRegistry::remove(Self, @types.ConfigKey) -> Bool
+pub fn ConfigCallbackRegistry::size(Self) -> Int32
+
 pub struct ConfigListenRegistry {
   entries : Array[ConfigSubscription]
 }
@@ -39,15 +55,24 @@ pub struct ConfigService {
   listeners : ConfigListenRegistry
   listened_generation : @ref.Ref[Int32]
   restored_changes : PendingChanges
+  callbacks : ConfigCallbackRegistry
+  pushed_changes : PendingChanges
+  change_signal : @aqueue.Queue[Unit]
+  callback_retry : PendingChanges
 }
+pub async fn ConfigService::add_listener(Self, @types.ConfigKey, (@types.ConfigKey, @types.ConfigValue?) -> Unit) -> Unit raise @types.NacosError
 pub async fn ConfigService::get_config(Self, @types.ConfigKey) -> @types.ConfigValue? raise @types.NacosError
+pub fn ConfigService::listener_count(Self) -> Int32
 pub async fn ConfigService::load_snapshot(Self, String) -> Int32 raise @types.NacosError
 pub fn ConfigService::new(@transport.Connection, String, Int32) -> Self
 pub async fn ConfigService::next_change(Self, Int32) -> @types.ConfigKey? raise @types.NacosError
 pub async fn ConfigService::publish_config(Self, @types.ConfigKey, String, String) -> Bool raise @types.NacosError
 pub async fn ConfigService::remove_config(Self, @types.ConfigKey) -> Bool raise @types.NacosError
+pub async fn ConfigService::remove_listener(Self, @types.ConfigKey) -> Bool raise @types.NacosError
 pub async fn ConfigService::resubscribe_all(Self) -> Array[@types.ConfigKey] raise @types.NacosError
+pub async fn ConfigService::run_dispatcher(Self) -> Unit
 pub async fn ConfigService::save_snapshot(Self, String) -> Int32 raise @types.NacosError
+pub fn ConfigService::shutdown(Self) -> Unit
 pub fn ConfigService::snapshot_get(Self, @types.ConfigKey) -> @types.ConfigValue?
 pub fn ConfigService::snapshot_size(Self) -> Int32
 pub async fn ConfigService::subscribe(Self, @types.ConfigKey) -> Array[@types.ConfigKey] raise @types.NacosError
@@ -84,5 +109,6 @@ pub(all) struct SnapshotEntry {
 }
 
 // Type aliases
+pub type ConfigListener = (@types.ConfigKey, @types.ConfigValue?) -> Unit
 
 // Traits

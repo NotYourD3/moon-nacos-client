@@ -45,6 +45,22 @@ pub struct ConfigService {
   /// changes that happened during the outage would only be noticed on the
   /// *next* change, which for a config nobody touches again means never.
   restored_changes : PendingChanges
+  /// Callbacks attached by `add_listener`.
+  callbacks : ConfigCallbackRegistry
+  /// Keys whose change is waiting to be popped by a `next_change` loop.
+  ///
+  /// Filled by the dispatcher for every notification, including the ones that
+  /// only a callback consumes: a client that uses both styles still sees every
+  /// change through `next_change`.
+  pushed_changes : PendingChanges
+  /// One-slot wake-up for `next_change`. `Blocking(1)` with `try_put` gives
+  /// "signal if not already signalled" without keeping an unbounded history of
+  /// wake-ups that nobody consumed.
+  change_signal : @aqueue.Queue[Unit]
+  /// Keys whose callback re-read failed (the link was down again, the request
+  /// timed out). Retried on the dispatcher's next turn rather than dropped, so
+  /// a transient failure does not silently swallow a change.
+  callback_retry : PendingChanges
 }
 
 ///|
@@ -64,6 +80,10 @@ pub fn ConfigService::new(
     // default for a service created after the connection came up.
     listened_generation: Ref(-1),
     restored_changes: PendingChanges::new(),
+    callbacks: ConfigCallbackRegistry::new(),
+    pushed_changes: PendingChanges::new(),
+    change_signal: @aqueue.Queue(kind=@aqueue.Blocking(1)),
+    callback_retry: PendingChanges::new(),
   }
 }
 

@@ -8,7 +8,7 @@ A **MoonBit client SDK for [Nacos](https://nacos.io)** — lets a MoonBit servic
 existing Nacos deployment for dynamic configuration and service discovery. It speaks the
 official Nacos 2.x gRPC protocol over a long-lived connection; it is not another registry.
 
-Published as **`NotYourD3/moon-nacos-client@0.1.4`** on [mooncakes.io](https://mooncakes.io/docs/NotYourD3/moon-nacos-client).
+Published as **`NotYourD3/moon-nacos-client@0.1.5`** on [mooncakes.io](https://mooncakes.io/docs/NotYourD3/moon-nacos-client).
 
 ## Installation
 
@@ -50,7 +50,7 @@ implement one.
 |-------|------------|-------|
 | P1 | gRPC long connection, address resolution, handshake, username/password login with token renewal before expiry, request–response correlation | done |
 | P1 | Automatic reconnect: exponential backoff with jitter, server failover, liveness heartbeat, subscription restore | done |
-| P2 | Config: `get_config` / `publish_config` / `publish_config_cas` / `remove_config`, `subscribe` + push-driven change events, in-memory snapshot fallback | done |
+| P2 | Config: `get_config` / `publish_config` / `publish_config_cas` / `remove_config`, `subscribe` + push-driven change events, `add_listener` / `remove_listener` callback listeners, in-memory snapshot fallback | done |
 | P3 | Naming: register/deregister, `get_all_instances` / `select_instances` / `select_one`, weighted pick, instance pushes, empty-push guard, automatic replay on reconnect | done |
 | — | Stretch: on-disk snapshot (`save_snapshot` / `load_snapshot`) | done |
 | — | Stretch: HTTP fallback transport, TLS, persistent instances | not started |
@@ -59,7 +59,7 @@ Verified against a live **Nacos 2.4.3** (standalone): the config round trip, the
 round trip (register → query → subscribe → two-instance push → deregister), and a full
 outage — server killed, restarted, client reconnected on its own and both the registration
 and the subscription came back for an **independent process** (see `scripts/e2e_recovery.sh`).
-154 tests run without a server; the `cmd/*` examples are the ones that need one.
+158 tests run without a server; the `cmd/*` examples are the ones that need one.
 
 A separate consumer, [nacos-greeter-demo](https://github.com/NotYourD3/nacos-greeter-demo),
 is built entirely from the published mooncakes package (`moon add
@@ -107,6 +107,30 @@ answers and walks the list on each reconnect.
 `connect` takes a task group because the connection needs tasks reading frames and
 supervising the link for as long as it lives — MoonBit has no unstructured spawn, so the
 group owns them.
+
+### Callback listeners
+
+`subscribe` + `next_change` is a pull loop. If you would rather be called, attach a
+function to the key — the client re-reads the config after each push and passes the new
+value:
+
+```mbt
+    let listener : @moon-nacos-client.ConfigListener = (changed, value) => {
+      match value {
+        Some(current) => println(changed.to_string() + " = " + current.content)
+        None => println(changed.to_string() + " was deleted")
+      }
+    }
+    config.add_listener(key, listener)   // current value is delivered once, immediately
+    // ... later, to stop:
+    let _ = config.remove_listener(key)  // detaches the callback and unsubscribes
+```
+
+One callback per key (adding another replaces it); `remove_listener` also unsubscribes the
+key. Callbacks run on the client's dispatcher task — keep them short and do not call back
+into the client from inside one. Callback and pull styles can be used on the same client:
+every change still reaches `next_change`. Subscriptions survive a reconnect, so a callback
+keeps firing after a server restart.
 
 ## Service discovery
 
@@ -187,7 +211,10 @@ cmd/discovery/           # naming round trip against a real server
 cmd/naming_reconnect/    # naming side: survives a server restart
 cmd/recovery_provider/   # two-process audit: registers once, then stays silent
 cmd/recovery_observer/   # two-process audit: independent discovery client
+cmd/listener/            # callback listener lifecycle against a real server
+cmd/listener_watch/      # long-running listener used by the restart audit below
 scripts/e2e_recovery.sh  # kills/restarts Nacos and checks the above pair
+scripts/e2e_listener.sh  # external edits + restart against a callback listener
 ```
 
 `metadata.type` on each payload names the request class, and the body is **JSON text**, not
@@ -212,7 +239,7 @@ moon fmt --check
 ```
 
 CI runs exactly these four steps on Ubuntu and macOS for every push to `main`; the badge
-at the top of this file reflects the latest run. Locally, 154 tests pass without a server.
+at the top of this file reflects the latest run. Locally, 158 tests pass without a server.
 
 Server-side state is restored **on the reconnect itself**, not on the next application
 call: the transport publishes a generation event for every newly installed link and the
@@ -222,6 +249,9 @@ and `last_replay_error()` expose replay failures that transport health checks ca
 `bash scripts/e2e_recovery.sh`
 reproduces the strict two-process case (a silent provider + an independent observer across
 a Nacos restart) and is the regression test for the failure the November review found.
+`bash scripts/e2e_listener.sh` does the same for a callback listener: an edit made with
+`curl`, then a Nacos restart, then another edit — the callback fires both times without the
+process being restarted.
 
 The examples need a running server:
 
@@ -229,6 +259,7 @@ The examples need a running server:
 startup.cmd -m standalone            # in the Nacos distribution
 timeout 30 moon run cmd/main                # minimal quick-start
 timeout 60 moon run cmd/example
+timeout 60 moon run cmd/listener             # callback listener life cycle
 timeout 60 moon run cmd/discovery
 timeout 400 moon run cmd/reconnect          # kill and restart the server while it runs
 timeout 120 moon run cmd/naming_reconnect   # same, on the naming side
@@ -242,9 +273,10 @@ the parked reader, so the enclosing task group waits for the server to hang up. 
 
 | Layer | What it checks | How to run |
 |---|---|---|
-| Unit / whitebox | 154 tests: envelope codec, address parsing, request ids, reconnect state machine, auth token renewal, listen registry, naming registry dedup, weighted pick, empty-push guard, snapshot | `moon test` |
-| Protocol examples | Config round trip (`cmd/example`), naming round trip (`cmd/discovery`), server-restart survival on both halves (`cmd/reconnect`, `cmd/naming_reconnect`) | against a live Nacos 2.4.3 |
+| Unit / whitebox | 158 tests: envelope codec, address parsing, request ids, reconnect state machine, auth token renewal, listen registry, callback registry, naming registry dedup, weighted pick, empty-push guard, snapshot | `moon test` |
+| Protocol examples | Config round trip (`cmd/example`), callback listener life cycle (`cmd/listener`), naming round trip (`cmd/discovery`), server-restart survival on both halves (`cmd/reconnect`, `cmd/naming_reconnect`) | against a live Nacos 2.4.3 |
 | Two-process recovery audit | A silent provider re-registers after a Nacos restart; an independent observer discovers it again | `bash scripts/e2e_recovery.sh` (also `.github/workflows/recovery-e2e.yml`) |
+| Callback listener audit | External edit delivered to the callback; callback still fires after a Nacos restart | `bash scripts/e2e_listener.sh` |
 
 CI (`.github/workflows/check.yml`) runs `moon fmt --check`, `moon check --deny-warn` and
 `moon test` on Linux, macOS and Windows for every push. The manual `Recovery E2E` workflow

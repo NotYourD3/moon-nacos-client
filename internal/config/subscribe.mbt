@@ -156,43 +156,42 @@ async fn ConfigService::send_listen(
 /// acting on it; treating the notification itself as the new value is the
 /// classic way to run on stale data.
 ///
-/// Only one reader may call this at a time: they all share one stream, and two
-/// readers would take a notification each and neither would see both.
+/// Only one reader may call this at a time: they draw from a single queue, and
+/// two readers would take a notification each and neither would see both.
 ///
 /// Changes that happened while the client was disconnected are reported first.
 /// They are not pushes and never will be — the server only pushes to connections
 /// that were listening at the time — so the client recovers them by comparing
-/// md5s when it re-registers, and hands them to the caller here.
+/// md5s when it re-registers, and the dispatcher hands them to the same queue
+/// this function reads from.
 pub async fn ConfigService::next_change(
   self : ConfigService,
   timeout_ms : Int32,
 ) -> @types.ConfigKey? raise @types.NacosError {
-  if self.restored_changes.pop() is Some(key) {
-    return Some(key)
-  }
   self.restore_listeners()
-  if self.restored_changes.pop() is Some(key) {
-    return Some(key)
-  }
-  let pushed = self.connection.next_push(timeout_ms)
-  match pushed {
-    None => None
-    Some(payload) =>
-      if !@protocol.is_config_change_notify(payload.type_name()) {
-        None
-      } else {
-        match @protocol.parse_config_change_notify(payload.json_text()) {
-          // Guard against a push for a key this client never subscribed to —
-          // possible if two clients share a connection, and harmless to drop.
-          Some(key) =>
-            if self.listeners.contains(key) {
-              Some(key)
-            } else {
-              None
-            }
-          None => None
-        }
+  self.pump_restored()
+  match self.pushed_changes.pop() {
+    Some(key) => Some(key)
+    None => {
+      // The dispatcher may be parked on the push queue; the signal queue is
+      // what wakes this waiter the moment a key lands in `pushed_changes`.
+      // A closed signal queue (`shutdown`) returns immediately as `None` here
+      // and the closed check below turns it into `NacosError::Closed`.
+      let _ = @async.with_timeout_opt(timeout_ms, () => {
+        let _ = self.change_signal.get() catch { _ => () }
+      }) catch {
+        _ => None
       }
+      match self.pushed_changes.pop() {
+        Some(key) => Some(key)
+        None =>
+          if self.connection.is_closed() {
+            raise @types.NacosError::Closed
+          } else {
+            None
+          }
+      }
+    }
   }
 }
 
