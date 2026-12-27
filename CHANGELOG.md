@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Versions follow the
 `0.y.z` scheme used on mooncakes.io; `0.1.3` is the December 2026 maintenance
 release.
 
+## 0.1.4 — 2026-12-27
+
+Patch release with no API changes: includes the `moonc 1.0.0-rc3` warning fix
+(`Connection` is declared as a plain opaque `struct`, E0102) so the published
+package is clean under `moon check --deny-warn`, and ships the real `cmd/main`
+quick-start example and the refreshed README.
+
 ## 0.1.3 — 2026-12-27
 
 Fixes the failure found in the November review and hardens the reconnect path.
