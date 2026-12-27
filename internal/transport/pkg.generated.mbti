@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "NotYourD3/moon-nacos-client/internal/transport"
 
 import {
@@ -23,9 +23,7 @@ pub fn BackoffPolicy::delay_ms(Self, Int32) -> Int32
 pub fn BackoffPolicy::jittered_delay_ms(Self, Int32, Double) -> Int32
 pub fn BackoffPolicy::new(initial_ms? : Int32, max_ms? : Int32, factor? : Double) -> Self
 
-pub struct Connection {
-  // private fields
-}
+type Connection
 pub fn Connection::close(Self) -> Unit
 pub async fn[G] Connection::connect(@types.NacosOptions, @async.TaskGroup[G]) -> Self raise @types.NacosError
 pub fn Connection::connection_id(Self) -> String

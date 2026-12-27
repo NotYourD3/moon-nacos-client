@@ -43,6 +43,9 @@ Fixes the failure found in the November review and hardens the reconnect path.
 
 ### Changed
 
+- Verified with `moonc v1.0.0-rc3` and `moon check --deny-warn`: an opaque public struct
+  with only private fields (`Connection`) now uses the plain `struct` form required by
+  compiler warning E0102. CI runs on Linux, macOS and Windows with the latest toolchain.
 - README / DESIGN status and test count brought in line with the code (154 tests).
 - `Instance::with_ephemeral` and docs now state explicitly that persistent
   instances are not supported end to end yet.

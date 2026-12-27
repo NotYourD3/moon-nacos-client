@@ -1,6 +1,6 @@
 # moon-nacos-client
 
-[![MoonBit](https://img.shields.io/badge/MoonBit-0.1.20261028-6f4cff)](https://www.moonbitlang.com/)
+[![MoonBit](https://img.shields.io/badge/MoonBit-1.0.0--rc3-6f4cff)](https://www.moonbitlang.com/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![MoonBit CI](https://github.com/NotYourD3/moon-nacos-client/actions/workflows/check.yml/badge.svg)](https://github.com/NotYourD3/moon-nacos-client/actions/workflows/check.yml)
 
@@ -18,9 +18,10 @@ Add it to an existing MoonBit module:
 moon add NotYourD3/moon-nacos-client
 ```
 
-The package targets the **native** backend (`preferred_target = "native"`) and is built
-with MoonBit `0.1.20261028`; its only dependencies are `moonbitlang/async` (sockets,
-structured concurrency) and `moonbitstack/moonrpc` (HTTP/2 framing).
+The package targets the **native** backend (`preferred_target = "native"`) and needs
+`moonc >= 1.0.0-rc3` (CI installs the latest toolchain; the tree is verified with moon
+`0.1.20261218`). Its only dependencies are `moonbitlang/async` (sockets, structured
+concurrency) and `moonbitstack/moonrpc` (HTTP/2 framing).
 
 To build from source instead:
 

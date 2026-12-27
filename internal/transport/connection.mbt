@@ -44,8 +44,8 @@ const LEGACY_SETTLE_MS : Int32 = 100
 /// The handle is a set of shared references (`Core`), so copying it is free and
 /// every copy sees reconnects. There is exactly one connection behind it, so
 /// create one per process or per namespace, not per call.
-pub struct Connection {
-  priv core : Core
+struct Connection {
+  core : Core
 }
 
 ///|
