@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to this project are documented here. Versions follow the
+`0.y.z` scheme used on mooncakes.io; `0.1.3` is the December 2026 maintenance
+release.
+
+## 0.1.3 — 2026-12-27
+
+Fixes the failure found in the November review and hardens the reconnect path.
+
+### Fixed
+
+- **Registrations and subscriptions are restored on reconnect itself**, not on the
+  next API call. A process that registers a service and then only serves traffic
+  used to stay unregistered after a server restart, so an independent client could
+  not discover it until someone manually replayed. The transport now publishes a
+  generation event for every installed link; `NacosClient::connect` starts a
+  recovery task that replays `naming.replay_all()` and `config.resubscribe_all()`
+  immediately and retries until both succeed. The lazy `restore` checks remain as
+  a backstop. Regression test: `scripts/e2e_recovery.sh` (two processes + a Nacos
+  restart), also available as the manual `Recovery E2E` workflow.
+- **`close()` wakes blocked push readers.** The push queues are closed, so a
+  `next_push` / `next_naming_push` parked on them raises `NacosError::Closed`
+  immediately instead of waiting out its timeout. (The socket read pump itself
+  still cannot be unblocked early — a `moonbitlang/async` limitation, see
+  `docs/DESIGN.md` §9.1.)
+- **Naming views clear when a service shrinks to zero.** On an empty push the
+  client re-queries the server to disambiguate "not loaded yet" from "really
+  empty"; a confirmed empty result clears the cached view. The same applies to
+  the list returned by a re-subscribe after a reconnect.
+- **Access tokens renew before expiry.** `token_ttl_seconds` was parsed but never
+  used; the client checked the token only on connect/reconnect. Requests now check
+  the TTL and re-login before presenting an expired token.
+
+### Added
+
+- `NacosClient::replay_failures()` and `NacosClient::last_replay_error()` expose
+  replay failures that transport-level health checks cannot see.
+- `Connection::next_generation()`: wait for the next installed link.
+- `cmd/recovery_provider` / `cmd/recovery_observer`, `scripts/e2e_recovery.sh`,
+  and `.github/workflows/recovery-e2e.yml`.
+- README: installation, testing layers and the published package link.
+
+### Changed
+
+- README / DESIGN status and test count brought in line with the code (154 tests).
+- `Instance::with_ephemeral` and docs now state explicitly that persistent
+  instances are not supported end to end yet.
+
+## 0.1.2 — 2026-11-29
+
+- Published package with config centre and service discovery over a single gRPC
+  long connection; 149 tests, examples under `cmd/`.
+
+## 0.1.0 / 0.1.1
+
+- Initial releases; superseded by 0.1.2.

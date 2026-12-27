@@ -11,7 +11,7 @@
 
 name = "NotYourD3/moon-nacos-client"
 
-version = "0.1.2"
+version = "0.1.3"
 
 readme = "README.mbt.md"
 
@@ -30,7 +30,7 @@ keywords = [
 
 preferred_target = "native"
 
-description = "A MoonBit client SDK for Nacos 2.x: dynamic configuration over gRPC long connections."
+description = "A MoonBit client SDK for Nacos 2.x: configuration centre and service discovery over a gRPC long connection."
 
 import {
   "moonbitstack/moonrpc@0.21.2",

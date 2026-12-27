@@ -8,32 +8,21 @@ on:
 
 jobs:
   check:
-    name: moon check / test / fmt
+    name: moon check / test / fmt (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        # Windows is deliberately absent rather than forgotten:
-        #
-        # - `cli.moonbitlang.com/install/unix.sh` rejects MINGW64 outright
-        #   ("Unsupported platform: MINGW64_NT"), and there is no windows.ps1.
-        # - The Windows binaries do exist, but only under an unversioned
-        #   `latest` path, so pinning would be impossible and the job would
-        #   change meaning whenever upstream publishes.
-        #
-        # This module is developed on Windows and runs `moon check` / `moon test`
-        # there against the same toolchain version, so the platform is covered —
-        # just not by a nightly download in CI.
-        os: [ubuntu-latest, macos-latest]
+        # All three platforms are covered: the SDK is developed on Windows and
+        # the CI installs the MoonBit toolchain through the community action,
+        # which handles Windows as well as the Unix hosts.
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install MoonBit
-        shell: bash
-        run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
-          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
 
       - name: Verify toolchain
         run: moon version --all
@@ -50,7 +39,7 @@ jobs:
       # and the module sets `preferred_target = "native"`. Asking for all targets
       # would only widen the failure surface without checking anything extra.
       - name: Build & check
-        run: moon check
+        run: moon check --deny-warn
 
       - name: Test
         run: moon test

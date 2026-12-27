@@ -1,12 +1,36 @@
 # moon-nacos-client
 
-[![MoonBit](https://img.shields.io/badge/MoonBit-0.10.18-6f4cff)](https://www.moonbitlang.com/)
+[![MoonBit](https://img.shields.io/badge/MoonBit-0.1.20261028-6f4cff)](https://www.moonbitlang.com/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![MoonBit CI](https://github.com/NotYourD3/moon-nacos-client/actions/workflows/check.yml/badge.svg)](https://github.com/NotYourD3/moon-nacos-client/actions/workflows/check.yml)
 
 A **MoonBit client SDK for [Nacos](https://nacos.io)** — lets a MoonBit service use an
 existing Nacos deployment for dynamic configuration and service discovery. It speaks the
 official Nacos 2.x gRPC protocol over a long-lived connection; it is not another registry.
+
+Published as **`NotYourD3/moon-nacos-client@0.1.3`** on [mooncakes.io](https://mooncakes.io/docs/NotYourD3/moon-nacos-client).
+
+## Installation
+
+Add it to an existing MoonBit module:
+
+```bash
+moon add NotYourD3/moon-nacos-client
+```
+
+The package targets the **native** backend (`preferred_target = "native"`) and is built
+with MoonBit `0.1.20261028`; its only dependencies are `moonbitlang/async` (sockets,
+structured concurrency) and `moonbitstack/moonrpc` (HTTP/2 framing).
+
+To build from source instead:
+
+```bash
+git clone https://github.com/NotYourD3/moon-nacos-client.git
+cd moon-nacos-client
+moon update
+moon check
+moon test
+```
 
 ## Why
 
@@ -26,15 +50,20 @@ implement one.
 | P1 | gRPC long connection, address resolution, handshake, username/password login with token renewal before expiry, request–response correlation | done |
 | P1 | Automatic reconnect: exponential backoff with jitter, server failover, liveness heartbeat, subscription restore | done |
 | P2 | Config: `get_config` / `publish_config` / `publish_config_cas` / `remove_config`, `subscribe` + push-driven change events, in-memory snapshot fallback | done |
-| P3 | Naming: register/deregister, `get_all_instances` / `select_instances` / `select_one`, weighted pick, instance pushes, empty-push guard, replay after reconnect | done |
+| P3 | Naming: register/deregister, `get_all_instances` / `select_instances` / `select_one`, weighted pick, instance pushes, empty-push guard, automatic replay on reconnect | done |
 | — | Stretch: on-disk snapshot (`save_snapshot` / `load_snapshot`) | done |
 | — | Stretch: HTTP fallback transport, TLS, persistent instances | not started |
 
 Verified against a live **Nacos 2.4.3** (standalone): the config round trip, the naming
 round trip (register → query → subscribe → two-instance push → deregister), and a full
 outage — server killed, restarted, client reconnected on its own and both the registration
-and the subscription came back. 154 tests run without a server; the `cmd/*` examples are
-the ones that need one.
+and the subscription came back for an **independent process** (see `scripts/e2e_recovery.sh`).
+154 tests run without a server; the `cmd/*` examples are the ones that need one.
+
+A separate consumer, [nacos-greeter-demo](https://github.com/NotYourD3/nacos-greeter-demo),
+is built entirely from the published mooncakes package (`moon add
+NotYourD3/moon-nacos-client`) — it exercises config hot reload, registration, discovery
+and weighted calls as an external user of this SDK.
 
 ## Quick start
 
@@ -155,6 +184,9 @@ cmd/example/             # full config round trip against a real server
 cmd/reconnect/           # config side: survives a server restart
 cmd/discovery/           # naming round trip against a real server
 cmd/naming_reconnect/    # naming side: survives a server restart
+cmd/recovery_provider/   # two-process audit: registers once, then stays silent
+cmd/recovery_observer/   # two-process audit: independent discovery client
+scripts/e2e_recovery.sh  # kills/restarts Nacos and checks the above pair
 ```
 
 `metadata.type` on each payload names the request class, and the body is **JSON text**, not
@@ -178,6 +210,18 @@ moon test
 moon fmt --check
 ```
 
+CI runs exactly these four steps on Ubuntu and macOS for every push to `main`; the badge
+at the top of this file reflects the latest run. Locally, 154 tests pass without a server.
+
+Server-side state is restored **on the reconnect itself**, not on the next application
+call: the transport publishes a generation event for every newly installed link and the
+client's recovery task re-registers instances and listeners immediately, retrying until
+both succeed. The lazy checks in `restore` remain as a backstop. `NacosClient::replay_failures()`
+and `last_replay_error()` expose replay failures that transport health checks cannot see.
+`bash scripts/e2e_recovery.sh`
+reproduces the strict two-process case (a silent provider + an independent observer across
+a Nacos restart) and is the regression test for the failure the November review found.
+
 The examples need a running server:
 
 ```bash
@@ -191,6 +235,22 @@ timeout 120 moon run cmd/naming_reconnect   # same, on the naming side
 The examples are run under `timeout` on purpose: `close` detaches the socket without waking
 the parked reader, so the enclosing task group waits for the server to hang up. See
 `docs/DESIGN.md` §9.1.
+
+## Testing
+
+| Layer | What it checks | How to run |
+|---|---|---|
+| Unit / whitebox | 154 tests: envelope codec, address parsing, request ids, reconnect state machine, auth token renewal, listen registry, naming registry dedup, weighted pick, empty-push guard, snapshot | `moon test` |
+| Protocol examples | Config round trip (`cmd/example`), naming round trip (`cmd/discovery`), server-restart survival on both halves (`cmd/reconnect`, `cmd/naming_reconnect`) | against a live Nacos 2.4.3 |
+| Two-process recovery audit | A silent provider re-registers after a Nacos restart; an independent observer discovers it again | `bash scripts/e2e_recovery.sh` (also `.github/workflows/recovery-e2e.yml`) |
+
+CI (`.github/workflows/check.yml`) runs `moon fmt --check`, `moon check --deny-warn` and
+`moon test` on Linux, macOS and Windows for every push. The manual `Recovery E2E` workflow
+downloads Nacos 2.4.3 and runs the two-process audit.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for the released versions and what changed.
 
 ## License
 
