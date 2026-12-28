@@ -76,7 +76,10 @@ pub fn ServiceKey::equals(self : ServiceKey, other : ServiceKey) -> Bool {
 /// **Ephemeral is not a detail.** An ephemeral instance lives as long as the
 /// connection that registered it: the server removes it when the gRPC link
 /// drops, and the client has to register it again after a reconnect. A
-/// non-ephemeral one is written to the server's store and survives.
+/// non-ephemeral one is written to the server's persistent store through a
+/// `PersistentInstanceRequest`, survives disconnects and restarts, needs no
+/// client heartbeat, and is not replayed after a reconnect (see
+/// `Instance::with_ephemeral`).
 pub(all) struct Instance {
   ip : String
   port : Int32
@@ -137,10 +140,18 @@ pub fn Instance::with_metadata(
 /// Mark the instance persistent: the server keeps it after the connection that
 /// registered it is gone.
 ///
-/// **Not supported end to end yet.** This version registers the flag, but does
-/// not maintain the client heartbeat a persistent instance needs to stay
-/// healthy, and replay treats every registration alike. Persistent instances are
-/// listed as "not started" in the README; prefer the ephemeral default.
+/// A persistent instance is sent as a `PersistentInstanceRequest`, stored by the
+/// server by `ip:port` in its persistent store, and is not tied to this
+/// connection's lifetime:
+///
+/// - it stays discoverable after the client disconnects, crashes or restarts;
+/// - it needs **no client heartbeat** — the server's own health checkers (when
+///   configured) decide its health, otherwise it stays as registered;
+/// - it is **not replayed** after a reconnect, because the server never lost it.
+///
+/// Deregistering it uses the same persistent path. An instance left behind by a
+/// process that exits without deregistering stays until someone removes it, so
+/// persistent registrations are the caller's to clean up.
 pub fn Instance::with_ephemeral(self : Instance, ephemeral : Bool) -> Instance {
   { ..self, ephemeral, }
 }

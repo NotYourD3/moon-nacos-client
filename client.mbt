@@ -513,8 +513,9 @@ pub struct NamingClient {
 /// The instance is ephemeral by default, which is what most callers want: the
 /// server removes it when this connection goes away, so a crashed process does
 /// not leave a dead address in discovery. Use
-/// `Instance::with_ephemeral(instance, false)` to register a persistent one —
-/// note that persistent instances are not fully supported yet (see its doc).
+/// `Instance::with_ephemeral(instance, false)` to register a persistent one:
+/// it is stored by the server independently of this connection, needs no
+/// heartbeat, survives disconnects and is not replayed after a reconnect.
 ///
 /// Registering the same `ip:port` again updates it rather than adding a second
 /// entry.

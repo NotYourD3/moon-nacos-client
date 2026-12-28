@@ -271,3 +271,33 @@ test "a name with two separators is a name, not a group prefix" {
     None => fail("should parse")
   }
 }
+
+///|
+test "ephemeral instances use InstanceRequest, persistent use PersistentInstanceRequest" {
+  let ephemeral = @types.Instance::new("10.0.0.7", 8080)
+  // One is stored under the connection and dies with it; the other lives in the
+  // server's persistent store. Same body, different payload class.
+  assert_eq(instance_request_type(ephemeral), "InstanceRequest")
+  assert_eq(
+    instance_request_type(ephemeral.with_ephemeral(false)),
+    "PersistentInstanceRequest",
+  )
+}
+
+///|
+test "a persistent instance's body still marks it non-ephemeral" {
+  let body = instance_request_body(
+    "r3",
+    sample_service(),
+    REGISTER_INSTANCE,
+    sample_instance().with_ephemeral(false),
+  )
+  let json = parse_body(body)
+  // The handler selects the persistent store from the payload class, but the
+  // stored Instance keeps the flag — a body that says ephemeral=true would
+  // produce a persistent record whose own field contradicts it.
+  match nested(json, "instance", "ephemeral") {
+    Some(False) => ()
+    _ => fail("instance.ephemeral should be false")
+  }
+}

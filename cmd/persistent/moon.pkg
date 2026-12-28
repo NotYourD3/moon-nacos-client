@@ -1,0 +1,13 @@
+// Persistent-instance audit CLI: register, query and deregister one
+// `ephemeral = false` instance in separate processes.
+
+supported_targets = "native"
+
+import {
+  "NotYourD3/moon-nacos-client",
+  "moonbitlang/async",
+  "moonbitlang/async/socket",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

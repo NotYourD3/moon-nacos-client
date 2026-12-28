@@ -4,15 +4,19 @@
 // what happens after a reconnect:
 //
 // - **Query** is stateless. Nothing to replay.
-// - **Register** is ephemeral state on the server, tied to this connection. The
-//   server drops the instance when the link dies, so the client must register
-//   again — and this is the failure nobody notices: the process is up and
-//   answering requests while discovery has never heard of it.
+// - **Register** is state on the server, and its lifetime depends on the
+//   instance. An ephemeral instance is owned by this connection: the server
+//   drops it when the link dies, so after a reconnect the client must register
+//   it again — and forgetting to is the failure nobody notices, because the
+//   process is up and answering requests while discovery has never heard of it.
+//   A persistent instance (`ephemeral = false`) goes to the server's persistent
+//   store through `PersistentInstanceRequest`, survives disconnects and is not
+//   replayed.
 // - **Subscribe** is also per connection. The server stops pushing the moment
 //   the socket closes, so a subscriber that does not re-subscribe goes silently
 //   deaf rather than erroring.
 //
-// Both replays live in `restore`, which every operation runs first. It is a
+// The replays live in `restore`, which every operation runs first. It is a
 // generation comparison, so on the steady path it costs nothing.
 
 ///|
@@ -97,6 +101,14 @@ fn NamingService::resolve(
 /// An **ephemeral** instance is owned by this connection. If the process exits
 /// without deregistering, the server removes the instance once the connection
 /// times out; there is nothing to clean up on the client side.
+///
+/// A **persistent** instance (`ephemeral = false`) is sent as a
+/// `PersistentInstanceRequest` and stored by the server independently of this
+/// connection: it stays registered after the client disconnects or restarts and
+/// needs no client heartbeat. It is kept in the local record for counting and
+/// deregistration, but not replayed after a reconnect — the server never lost
+/// it. Persistent instances are still subject to the server's own health checks
+/// when configured.
 pub async fn NamingService::register_instance(
   self : NamingService,
   key : @types.ServiceKey,
@@ -225,7 +237,7 @@ pub async fn NamingService::restore(self : NamingService) -> Unit noraise {
   if generation == self.synced_generation.val {
     return
   }
-  if self.registry.registration_count() == 0 &&
+  if self.registry.replayable_registrations().length() == 0 &&
     self.registry.subscription_count() == 0 {
     self.synced_generation.val = generation
     return
@@ -253,11 +265,12 @@ pub async fn NamingService::replay_all(
 async fn NamingService::replay(
   self : NamingService,
 ) -> Unit raise @types.NacosError {
-  // Registrations first: a service others watch should reappear before this
-  // client acts on what it watches. The order also makes a self-registered,
-  // self-watching client consistent — it is already in its own instance list by
-  // the time the first push arrives.
-  for registration in self.registry.registrations() {
+  // Ephemeral registrations first: a service others watch should reappear
+  // before this client acts on what it watches. The order also makes a
+  // self-registered, self-watching client consistent — it is already in its
+  // own instance list by the time the first push arrives. Persistent
+  // registrations are skipped: the server never dropped them.
+  for registration in self.registry.replayable_registrations() {
     self.send_instance(
       registration.key,
       @protocol.REGISTER_INSTANCE,
@@ -294,8 +307,13 @@ async fn NamingService::send_instance(
     type_name,
     instance,
   )
+  // The payload class follows `ephemeral`: the gRPC server routes
+  // `InstanceRequest` to the connection-owned store and
+  // `PersistentInstanceRequest` to the persistent one. The body is the same for
+  // both. Sending the wrong class produces a successful reply for the wrong
+  // lifetime, which is why the choice belongs here and not at the call site.
   let meta = self.connection.request(
-    "InstanceRequest",
+    @protocol.instance_request_type(instance),
     body,
     self.request_timeout_ms,
   )
@@ -436,7 +454,8 @@ pub fn NamingService::subscription_count(self : NamingService) -> Int32 {
 }
 
 ///|
-/// How many instances this client has registered and will re-register.
+/// How many instances this client has registered: ephemeral ones it will
+/// re-register after a reconnect, plus persistent ones the server keeps.
 pub fn NamingService::registration_count(self : NamingService) -> Int32 {
   self.registry.registration_count()
 }

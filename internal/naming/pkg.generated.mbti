@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "NotYourD3/moon-nacos-client/internal/naming"
 
 import {
@@ -31,6 +31,7 @@ pub fn NamingRegistry::new() -> Self
 pub fn NamingRegistry::registration_count(Self) -> Int32
 pub fn NamingRegistry::registrations(Self) -> Array[InstanceRegistration]
 pub fn NamingRegistry::remove_registration(Self, @types.ServiceKey, @types.Instance) -> Bool
+pub fn NamingRegistry::replayable_registrations(Self) -> Array[InstanceRegistration]
 pub fn NamingRegistry::subscribe(Self, @types.ServiceKey, String) -> ServiceSubscription
 pub fn NamingRegistry::subscription_count(Self) -> Int32
 pub fn NamingRegistry::subscriptions(Self) -> Array[ServiceSubscription]

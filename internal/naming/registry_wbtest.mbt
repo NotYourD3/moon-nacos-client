@@ -91,3 +91,32 @@ test "removing a registration of a different port leaves the original" {
   assert_false(registry.remove_registration(key, instance("10.0.0.7", 8081)))
   assert_eq(registry.registration_count(), 1)
 }
+
+///|
+test "persistent registrations are recorded but not replayed" {
+  let registry = NamingRegistry::new()
+  let key = service("order-service")
+  let ephemeral = instance("10.0.0.7", 8080)
+  let persistent = instance("10.0.0.8", 8080).with_ephemeral(false)
+  registry.add_registration(key, ephemeral)
+  registry.add_registration(key, persistent)
+  // Both are counted: the caller did register both.
+  assert_eq(registry.registration_count(), 2)
+  // Only the ephemeral one is sent again after a reconnect; the server never
+  // dropped the persistent one, and replaying it would overwrite changes made
+  // while this client was offline.
+  let replayable = registry.replayable_registrations()
+  assert_eq(replayable.length(), 1)
+  assert_eq(replayable[0].instance.ip, "10.0.0.7")
+}
+
+///|
+test "deregistering a persistent instance stops tracking it" {
+  let registry = NamingRegistry::new()
+  let key = service("order-service")
+  let persistent = instance("10.0.0.8", 8080).with_ephemeral(false)
+  registry.add_registration(key, persistent)
+  assert_true(registry.remove_registration(key, persistent))
+  assert_eq(registry.registration_count(), 0)
+  assert_eq(registry.replayable_registrations().length(), 0)
+}

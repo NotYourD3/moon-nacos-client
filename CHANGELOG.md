@@ -4,6 +4,34 @@ All notable changes to this project are documented here. Versions follow the
 `0.y.z` scheme used on mooncakes.io; `0.1.3` is the December 2026 maintenance
 release.
 
+## Unreleased
+
+Persistent instances (`ephemeral = false`) now work end to end.
+
+### Added
+
+- `Instance::with_ephemeral(instance, false)` registers through Nacos'
+  `PersistentInstanceRequest` instead of `InstanceRequest`. The server stores the
+  instance in its persistent store, keyed by `ip:port`, independently of the gRPC
+  connection: it survives client disconnects and Nacos restarts, needs no client
+  heartbeat, and `deregister_instance` uses the persistent path so removal actually
+  works. The server health-checks it by TCP against the advertised port when health
+  checks are enabled.
+- `cmd/persistent` — `serve` (register + TCP listener), `register`, `query`,
+  `deregister` modes for auditing a persistent instance in separate processes.
+- `scripts/e2e_persistent.sh` — starts Nacos, registers through `serve`, checks an
+  independent query sees `ephemeral=false healthy=true`, kills the provider, waits
+  past the ephemeral heartbeat window, restarts Nacos, and finally deregisters.
+
+### Changed
+
+- `NamingRegistry::replayable_registrations()` (internal) returns only ephemeral
+  registrations: persistent instances are recorded for counting and deregistration
+  but never replayed after a reconnect, matching the Java client's redo service.
+  Replaying one would resurrect an instance removed while this client was offline.
+- `NacosClient`/`Instance` docs and README no longer list persistent instances as
+  unsupported. `moon test` now counts 162 tests.
+
 ## 0.1.5 — 2026-12-27
 
 Adds callback-style config listeners.

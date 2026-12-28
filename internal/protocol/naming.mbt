@@ -7,6 +7,8 @@
 //   AbstractNamingRequest  { namespace_id, serviceName, groupName }   (all naming calls)
 //   InstanceRequest        + { type, instance }                    type = registerInstance
 //                                                                        / deregisterInstance
+//   PersistentInstanceRequest — same body as InstanceRequest, different
+//                          payload class; used for `ephemeral = false`
 //   ServiceQueryRequest    + { cluster, healthyOnly, udpPort }
 //   SubscribeServiceRequest + { subscribe, clusters }
 //
@@ -33,6 +35,38 @@ pub const REGISTER_INSTANCE : String = "registerInstance"
 ///|
 /// `NamingRemoteConstants.DE_REGISTER_INSTANCE`.
 pub const DEREGISTER_INSTANCE : String = "deregisterInstance"
+
+///|
+/// Payload type of an ephemeral register/deregister: the server hands it to
+/// `InstanceRequestHandler`, which stores the instance under the connection.
+pub const INSTANCE_REQUEST : String = "InstanceRequest"
+
+///|
+/// Payload type of a persistent register/deregister: the server hands it to
+/// `PersistentInstanceRequestHandler`, which stores the instance in the
+/// persistent client manager keyed by `ip:port`, independent of the connection.
+///
+/// The body is identical to an `InstanceRequest` (same inner `type` string,
+/// same `instance` object); only the payload `type` field differs, and sending
+/// the wrong one is not an error the server reports — it silently files a
+/// persistent instance as an ephemeral one that disappears on disconnect.
+pub const PERSISTENT_INSTANCE_REQUEST : String = "PersistentInstanceRequest"
+
+///|
+/// The payload type for registering or deregistering `instance`.
+///
+/// Mirrors `NamingGrpcClientProxy`: ephemeral instances take `InstanceRequest`,
+/// persistent ones take `PersistentInstanceRequest`. Deregistration must pick
+/// the same one as registration, because the two live in separate server-side
+/// stores and asking the wrong one is an idempotent no-op that leaves the
+/// instance listed.
+pub fn instance_request_type(instance : @types.Instance) -> String {
+  if instance.ephemeral {
+    INSTANCE_REQUEST
+  } else {
+    PERSISTENT_INSTANCE_REQUEST
+  }
+}
 
 ///|
 /// The three fields every naming request starts with.

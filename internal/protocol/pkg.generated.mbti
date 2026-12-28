@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "NotYourD3/moon-nacos-client/internal/protocol"
 
 import {
@@ -8,6 +8,10 @@ import {
 
 // Values
 pub const DEREGISTER_INSTANCE : String = "deregisterInstance"
+
+pub const INSTANCE_REQUEST : String = "InstanceRequest"
+
+pub const PERSISTENT_INSTANCE_REQUEST : String = "PersistentInstanceRequest"
 
 pub const REGISTER_INSTANCE : String = "registerInstance"
 
@@ -32,6 +36,8 @@ pub fn connection_setup_body(String, String, String, Map[String, String], Map[St
 pub fn health_check_body(String) -> String
 
 pub fn instance_request_body(String, @types.ServiceKey, String, @types.Instance) -> String
+
+pub fn instance_request_type(@types.Instance) -> String
 
 pub fn is_config_change_notify(String) -> Bool
 

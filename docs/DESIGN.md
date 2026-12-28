@@ -446,15 +446,15 @@ L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自�
 门面是 `NacosClient::naming()` 返回的 `NamingClient`，状态在
 `internal/naming/{service,registry,select}.mbt`。
 
-- `register_instance` / `deregister_instance`：注册/注销实例；`ephemeral=true` 时连接断开由服务端清理，重连后由恢复任务主动重放（`restore` 是兜底）。
+- `register_instance` / `deregister_instance`：注册/注销实例。`ephemeral=true` 走 `InstanceRequest`，连接断开由服务端清理，重连后由恢复任务主动重放（`restore` 是兜底）；`ephemeral=false` 走 `PersistentInstanceRequest`，存入服务端持久化存储，不随连接消亡，也不参与重放。`deregister_instance` 按实例的 `ephemeral` 选同一类请求，选错会落到另一张表里而静默无效。
 - `get_all_instances` / `get_all_instances_in`：返回实例列表，可按 `clusters`、`healthy_only` 过滤。
 - `select_instances` / `select_one`：前者过滤 `healthy && enabled && weight>0`，后者按权重取一个，无可用返回 `None`。
 - `subscribe` / `unsubscribe`：`subscribe` **返回当前实例列表**作为订阅者的初始值，推送由 `next_instance_change` 拉取；推空保护见 §7.3。
-- `replay_all`：显式重放全部注册与订阅，失败会抛出；正常路径由恢复任务在重连时调用，`restore` 按 generation 懒检查作为兜底且吞掉失败。
+- `replay_all`：显式重放全部 **ephemeral** 注册与全部订阅，失败会抛出；正常路径由恢复任务在重连时调用，`restore` 按 generation 懒检查作为兜底且吞掉失败。
 
 ### 7.2 实例模型规则
 
-- `ephemeral` 默认 `true`；持久实例由服务端健康检查维护，生命周期不绑连接。
+- `ephemeral` 默认 `true`；持久实例（`ephemeral=false`）由服务端持久化存储与健康检查维护（默认 TCP 探测其声明的端口），生命周期不绑连接，客户端不需要心跳，重连不回放。
 - `weight` 默认 1.0；`weight<=0` 视为不参与负载均衡。
 - `metadata` 原样透传（用于按版本/zone 等自定义路由，首版不做规则引擎）。
 - `cluster_name` 默认 `""`（等价于服务端的 DEFAULT cluster）；`instance_id` 由服务端分配，客户端不编造。
@@ -463,7 +463,7 @@ L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自�
 
 - 订阅后维护 `service → last known instances`，键是 `namespace@@group@@service`：`ServiceKey::to_string` 会丢掉 namespace，不能直接拿来当键。
 - **推空保护**：收到空列表时先回查一次服务端（`get_all_instances`，`healthyOnly=true`）消歧——订阅刚建立时服务端可能先推空，而服务缩容到 0 也会推空。回查非空则保留视图并置 `ServiceChange::empty_push_ignored`；回查也为空则认定真的没实例，清空视图并正常上报空变更，避免调用方长期拨死地址。没有 `allow_empty` 开关。
-- 视图是「最后已知」，非权威。重连后的 `replay()` 用重订阅应答里的列表刷新视图，避免把断线期间已被服务端清掉的 ephemeral 地址继续发出去；应答为空时也必须把视图清空。
+- 视图是「最后已知」，非权威。重连后的 `replay()` 用重订阅应答里的列表刷新视图，避免把断线期间已被服务端清掉的 ephemeral 地址继续发出去；应答为空时也必须把视图清空。重放只包含 ephemeral 注册与订阅，持久实例的注册记录仅用于计数与注销，不重放。
 
 ### 7.4 负载均衡规则
 
@@ -694,7 +694,7 @@ socket 上的读泵本身。
 | 传输   | **`moonbitstack/moonrpc`** 的 **`net.MuxChannel`** + `moonbitlang/async`                                                    | 中层封装已自带多路复用/双流/keepalive，无需自研帧层；`ManagedChannel` 留作 failover 拉伸 |
 | 范围推进 | **按阶段推进，每阶段完成即提交**（P1 → P2 → P3），不做一次性范围冻结                                                                                 | 允许 P3 拉伸项按时间裁剪                                                  |
 | 鉴权   | **首版支持用户名/密码登录 + token 自动刷新**（未配置则跳过）                                                                                      | 真实部署常开鉴权，工程量可控                                                  |
-| 持久实例 | **列为拉伸项**（首版聚焦 ephemeral）                                                                                                  | ephemeral 覆盖绝大多数场景                                              |
+| 持久实例 | **已实现**：`ephemeral=false` 走 `PersistentInstanceRequest`，不参与重放，注销走同类请求                                                    | 服务端持久化存储 + 服务端健康检查，`scripts/e2e_persistent.sh` 覆盖                |
 | 快照   | **内存快照兜底 + 可选磁盘快照**                                                                                                        | 落盘为显式调用，不改变默认路径；格式测试覆盖转义/消毒                             |
 | 命名   | 保持 `moon-nacos-client` / `NotYourD3/moon-nacos-client`；代码标识符遵循 MoonBit 惯例 **snake_case、小写 `id`**（`request_id` / `data_id`） | 与 `moonbitlang/core` 风格一致                                       |
 | 目标平台 | `native`                                                                                                                   | 网络长连接最完整                                                        |

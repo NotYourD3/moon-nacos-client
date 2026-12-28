@@ -5,14 +5,16 @@
 // - **Subscriptions** are dropped with the connection. Replaying them is
 //   mandatory, or a subscriber goes silently deaf after a reconnect.
 // - **Registrations** are ephemeral by default, which means the server removes
-//   them the moment the link drops. Replaying them is also mandatory — a service
+//   them the moment the link drops. Replaying them is mandatory — a service
 //   that reconnects but forgets to re-register disappears from discovery while
 //   happily answering requests.
-//
-// A persistent instance (`ephemeral = false`) survives on the server, and
-// re-registering it is an idempotent overwrite rather than a duplicate. That is
-// why one record covers both: the alternative is a second list whose only job is
-// to be skipped, which is more state to keep consistent for no benefit.
+// - **Persistent registrations** (`ephemeral = false`) are the exception: the
+//   server keeps them in its persistent store across disconnects and restarts,
+//   so they are recorded (for counts and deregistration bookkeeping) but never
+//   replayed. The Java client's redo service likewise only caches ephemeral
+//   instances. Replaying one would resurrect an instance an operator removed
+//   while this client was offline and overwrite server-side changes with our
+//   stale copy.
 
 ///|
 /// A service being watched, plus the cluster filter the subscription used.
@@ -163,10 +165,30 @@ pub fn NamingRegistry::remove_registration(
 }
 
 ///|
+/// Every recorded registration, ephemeral and persistent alike, in registration
+/// order. Used for bookkeeping; replay uses `replayable_registrations`.
 pub fn NamingRegistry::registrations(
   self : NamingRegistry,
 ) -> Array[InstanceRegistration] {
   self.registrations.copy()
+}
+
+///|
+/// The registrations that must be sent to a fresh connection: the ephemeral
+/// ones the server dropped when the previous connection died.
+///
+/// Persistent instances are filtered out on purpose — they live in the server's
+/// persistent store and survive the disconnect; see the file comment above.
+pub fn NamingRegistry::replayable_registrations(
+  self : NamingRegistry,
+) -> Array[InstanceRegistration] {
+  let out : Array[InstanceRegistration] = []
+  for entry in self.registrations {
+    if entry.instance.ephemeral {
+      out.push(entry)
+    }
+  }
+  out
 }
 
 ///|
