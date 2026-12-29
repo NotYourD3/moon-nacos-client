@@ -49,8 +49,12 @@ pub(all) struct ServerCheckInfo {
 /// Nacos only ever sees versions, tenant ids and labels here, but a label is
 /// caller-supplied: a stray quote must not be able to corrupt the request.
 pub fn json_escape(value : String) -> String {
+  let hex = [
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f",
+  ]
   let mut out = ""
   for ch in value {
+    let code = ch.to_int()
     if ch == '"' {
       out += "\\\""
     } else if ch == '\\' {
@@ -61,6 +65,11 @@ pub fn json_escape(value : String) -> String {
       out += "\\r"
     } else if ch == '\t' {
       out += "\\t"
+    } else if code < 32 {
+      // JSON forbids raw C0 control characters inside a string. Without this,
+      // a config body or metadata value containing e.g. form feed or a NUL
+      // would produce a body the server's Jackson parser rejects.
+      out += "\\u00" + hex[(code >> 4) & 0xF] + hex[code & 0xF]
     } else {
       out += ch.to_string()
     }

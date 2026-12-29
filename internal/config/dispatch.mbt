@@ -41,11 +41,57 @@ pub async fn ConfigService::add_listener(
   listener : ConfigListener,
 ) -> Unit raise @types.NacosError {
   let resolved = self.resolve(key)
+  let previous = self.callbacks.find(resolved)
   let _ = self.callbacks.add(resolved, listener)
-  let _ = self.subscribe(resolved)
-  match self.get_config(resolved) {
-    Some(current) => listener(resolved, Some(current))
-    None => ()
+  let subscribed : Result[Array[@types.ConfigKey], @types.NacosError] = Ok(
+    self.subscribe(resolved),
+  ) catch {
+    err => Err(err)
+  }
+  match subscribed {
+    Err(err) => {
+      // The caller was told the listener was not installed. Put the registry
+      // back the way it was rather than leaving a callback that fires later.
+      self.restore_callback(resolved, previous)
+      raise err
+    }
+    Ok(_) => ()
+  }
+  let current : Result[@types.ConfigValue?, @types.NacosError] = Ok(
+    self.get_config(resolved),
+  ) catch {
+    err => Err(err)
+  }
+  match current {
+    Ok(Some(value)) => listener(resolved, Some(value))
+    Ok(None) => ()
+    Err(err) => {
+      // The initial read failed, so the listener is not ready. Roll the whole
+      // installation back: restore the previous callback (or drop the new one)
+      // and drop a subscription that was added only for this listener.
+      self.restore_callback(resolved, previous)
+      if previous is None {
+        let _ = self.unsubscribe(resolved) catch { _ => false }
+      }
+      raise err
+    }
+  }
+}
+
+///|
+/// Put a callback registry entry back after a failed `add_listener`.
+fn ConfigService::restore_callback(
+  self : ConfigService,
+  key : @types.ConfigKey,
+  previous : ConfigListener?,
+) -> Unit {
+  match previous {
+    Some(listener) => {
+      let _ = self.callbacks.add(key, listener)
+    }
+    None => {
+      let _ = self.callbacks.remove(key)
+    }
   }
 }
 
@@ -123,13 +169,18 @@ async fn ConfigService::deliver_callback(
 }
 
 ///|
-/// Move changes discovered by the reconnect replay into the normal delivery
-/// path: they become visible to `next_change` and fire callbacks, exactly like
-/// a push would.
+/// The dispatcher is the only caller of this: keeping restored changes moving
+/// here means callbacks always run on the dispatcher's task, never on whichever
+/// task happened to call `next_change`.
 async fn ConfigService::pump_restored(self : ConfigService) -> Unit noraise {
   while true {
     match self.restored_changes.pop() {
-      Some(key) => self.deliver(key)
+      Some(key) =>
+        // A key may have been unsubscribed between the listen request and its
+        // reply; do not report a change for something no longer watched.
+        if self.listeners.contains(key) {
+          self.deliver(key)
+        }
       None => break
     }
   }
@@ -171,12 +222,17 @@ pub async fn ConfigService::run_dispatcher(self : ConfigService) -> Unit {
       Some(payload) =>
         if @protocol.is_config_change_notify(payload.type_name()) {
           match @protocol.parse_config_change_notify(payload.json_text()) {
-            Some(key) =>
+            Some(pushed_key) => {
+              // Resolve through the connection namespace before matching: a
+              // push for a namespaced config may omit `tenant`, and comparing
+              // the raw key with a namespaced subscription would drop it.
+              let key = self.resolve(pushed_key)
               // A push for a key this client never subscribed to is harmless:
               // it can happen when two clients share a connection.
               if self.listeners.contains(key) {
                 self.deliver(key)
               }
+            }
             None => ()
           }
         }

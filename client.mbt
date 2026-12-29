@@ -74,6 +74,16 @@ pub struct NacosClient {
 const REPLAY_RETRY_MS : Int32 = 1000
 
 ///|
+/// How often the reconciliation task checks for state that missed its reconnect
+/// event.
+///
+/// The generation event drives the fast path. This tick is the safety net for
+/// the narrow race where an API call finishes on a link that a reconnect has
+/// already replaced: the event was consumed before the new state was recorded,
+/// so nothing else would ever replay it.
+const RECONCILE_TICK_MS : Int32 = 250
+
+///|
 /// Replay server-side state on every reconnect, with no application traffic
 /// required to trigger it.
 ///
@@ -103,16 +113,31 @@ async fn recovery_loop(
     // agree with the new generation; a single attempt can fail while the link
     // is being torn down again.
     while !connection.is_closed() {
-      let names : Result[Unit, @types.NacosError] = Ok(naming.replay_all()) catch {
-        err => Err(err)
+      let names : Result[Unit, @types.NacosError] = if naming.is_synced() {
+        Ok(())
+      } else {
+        Ok(naming.replay_all()) catch {
+          err => Err(err)
+        }
       }
-      let configs : Result[Array[@types.ConfigKey], @types.NacosError] = Ok(
-        config.resubscribe_all(),
-      ) catch {
-        err => Err(err)
+      let no_changed : Array[@types.ConfigKey] = []
+      let configs : Result[Array[@types.ConfigKey], @types.NacosError] = if config.is_synced() {
+        Ok(no_changed)
+      } else {
+        Ok(config.resubscribe_all()) catch {
+          err => Err(err)
+        }
       }
       match (names, configs) {
-        (Ok(_), Ok(_)) => break
+        (Ok(_), Ok(_)) =>
+          // A reconnect may have happened while the replay was in flight; the
+          // marker stays stale in that case, so only a still-synced pair is
+          // done.
+          if naming.is_synced() && config.is_synced() {
+            break
+          } else {
+            @async.sleep(REPLAY_RETRY_MS)
+          }
         _ => {
           replay_failures.val += 1
           last_replay_error.val = match names {
@@ -126,6 +151,28 @@ async fn recovery_loop(
           @async.sleep(REPLAY_RETRY_MS)
         }
       }
+    }
+  }
+}
+
+///|
+/// Periodic reconciliation for state whose reconnect event was already processed
+/// before the state existed. Idempotent and cheap on the steady path.
+async fn reconcile_loop(
+  connection : @transport.Connection,
+  config : @config.ConfigService,
+  naming : @naming.NamingService,
+) -> Unit {
+  while !connection.is_closed() {
+    @async.sleep(RECONCILE_TICK_MS)
+    if connection.is_closed() {
+      break
+    }
+    if !naming.is_synced() {
+      let _ = naming.restore()
+    }
+    if !config.is_synced() {
+      let _ = config.restore_listeners()
     }
   }
 }
@@ -209,6 +256,12 @@ pub async fn[G] NacosClient::connect(
   // The dispatcher owns the config push stream: it feeds `next_change` and
   // invokes callback listeners, so both styles share one reader.
   let _ = group.spawn(() => config.run_dispatcher(), no_wait=true)
+  // Safety net for a state mutation that finished on a link already replaced by
+  // a reconnect: its generation event was consumed before the mutation landed.
+  let _ = group.spawn(
+    () => reconcile_loop(connection, config, naming),
+    no_wait=true,
+  )
   { connection, config, naming, replay_failures, last_replay_error, }
 }
 

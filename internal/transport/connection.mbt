@@ -123,18 +123,21 @@ async fn unary_call(
 /// run out (see `headers_for_request`). Reconnecting is not enough on its own:
 /// a client whose link stays up for longer than the token lives would otherwise
 /// keep presenting an expired one and see every request rejected.
-async fn Core::refresh_headers(self : Core) -> Unit raise @types.NacosError {
+async fn Core::refresh_headers(
+  self : Core,
+  addr : @types.ServerAddr,
+) -> Unit raise @types.NacosError {
   match self.options.auth {
     @types.NoAuth => {
       self.headers.val = Map([])
       self.token_refresh_at.val = None
     }
     @types.UsernamePassword(user, secret) => {
-      let addr = self.current_addr()
       let session = @auth.login(
         addr.http_base(self.options.context_path),
         user,
         secret,
+        timeout_ms=self.options.connect_timeout_ms,
       )
       let headers : Map[String, String] = Map([])
       if session.access_token != "" {
@@ -168,7 +171,10 @@ async fn Core::headers_for_request(
   self : Core,
 ) -> Map[String, String] raise @types.NacosError {
   match self.token_refresh_at.val {
-    Some(refresh_at) => if @async.now() >= refresh_at { self.refresh_headers() }
+    Some(refresh_at) =>
+      if @async.now() >= refresh_at {
+        self.refresh_headers(self.current_addr())
+      }
     None => ()
   }
   self.headers.val
@@ -218,16 +224,20 @@ pub async fn[G] Connection::connect(
     )
   }
   let core = Core::new(options)
-  core.refresh_headers()
   let mut last_error : @types.NacosError? = None
   let mut attempt = 0
   let mut link : Link? = None
   while attempt < options.servers.length() && link is None {
     let addr = core.current_addr()
     let generation = core.generation.val + 1
-    let opened : Result[Link, @types.NacosError] = Ok(
-      open_link(core, addr, generation, group),
-    ) catch {
+    // Login per candidate, not once up front: with several servers the first
+    // one's HTTP endpoint may be down even though a later node is healthy, and
+    // failing the whole connect on that would make the server list useless
+    // under auth.
+    let opened : Result[Link, @types.NacosError] = try {
+      core.refresh_headers(addr)
+      Ok(open_link(core, addr, generation, group))
+    } catch {
       err => Err(err)
     }
     match opened {
@@ -287,8 +297,9 @@ async fn[G] open_link(
       channel.read_pump()
       // The pump only returns when the socket is gone, so this is the most
       // reliable disconnect signal available — it fires before any request has a
-      // chance to fail.
-      core.mark_lost(generation)
+      // chance to fail. It reports its own exit (`mark_pump_exited`) rather
+      // than cancelling itself through `mark_lost`.
+      core.mark_pump_exited(generation)
     },
     no_wait=true,
   )

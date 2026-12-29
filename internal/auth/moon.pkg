@@ -9,5 +9,6 @@ import {
   "NotYourD3/moon-nacos-client/types",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/percent",
+  "moonbitlang/async",
   "moonbitlang/async/http",
 }

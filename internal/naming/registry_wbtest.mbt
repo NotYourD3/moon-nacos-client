@@ -120,3 +120,15 @@ test "deregistering a persistent instance stops tracking it" {
   assert_eq(registry.registration_count(), 0)
   assert_eq(registry.replayable_registrations().length(), 0)
 }
+
+///|
+test "re-subscribing with a different cluster filter updates the remembered one" {
+  let registry = NamingRegistry::new()
+  let key = service("order-service")
+  let _ = registry.subscribe(key, "zone-a")
+  let _ = registry.subscribe(key, "zone-b")
+  // Replay and unsubscribe must use the filter the server last acknowledged,
+  // not the stale first one.
+  assert_eq(registry.subscription_count(), 1)
+  assert_eq(registry.clusters_of(key), "zone-b")
+}

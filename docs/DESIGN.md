@@ -360,7 +360,9 @@ TCP ──▶ ServerCheckRequest(unary) ──▶ connectionId
 注册完服务后只处理业务流量的进程，在重连后永远不会回放，独立客户端再也发现不了它。
 因此 L1 额外提供一个 `Connection::next_generation()` 事件队列：每次 `install()` 发布一条事件，
 `NacosClient::connect` 里起的恢复任务立刻重放命名注册/订阅与配置监听，失败每秒重试直到成功。
-L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自愈）。
+每次重放只有在请求期间 generation 未变时才把 `synced_generation` / `listened_generation` 标为已同步，
+同时一个 250 ms 的 reconciler 检查 `is_synced()` 并补跑缺失的重放，覆盖「API 请求刚好落在被替换的旧链路上、
+generation 事件已被消费」的竞态。L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自愈）。
 
 ### 5.7 关闭语义
 
@@ -485,7 +487,7 @@ L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自�
 
 - `cmd/discovery`：查询 1 个实例 → 另一连接注册后收到 2 个实例的推送 → 注销后收到 1 个实例的推送，独立查询同为 1 个。
 - `cmd/naming_reconnect`：杀掉服务端 → `link lost`、`instances=0`、`failures=1` → 重启后 `generation 1 → 2`、`failures=0`、实例回到 2 个，并收到含两个实例的推送（注册与订阅都已重放）。
-- 170 个用例无需服务端，覆盖协议编解码、注册表去重、服务列表分页与详情解析、加权选择、推空保护。
+- 178 个用例无需服务端，覆盖协议编解码、注册表去重、服务列表分页与详情解析、加权选择、推空保护。
 - `scripts/e2e_recovery.sh`：两个独立进程 + 服务端重启。注册方日志只有 `generation 1 -> 2`（没有任何命名 API 调用），观察方日志在重启后从 `OBSERVED 0` 恢复为 `OBSERVED 1`。这是十一月评审失败项的回归测试。
 - `scripts/e2e_listener.sh`：回调监听 + 外部 `curl` 修改 + 服务端重启。重启前与重启后的两次修改都由回调收到，进程不重启。
 

@@ -22,19 +22,34 @@ pub async fn ConfigService::subscribe(
   // A reconnect since the last call means the server forgot everything; put it
   // back before adding to the list, or the new key would be the only one the
   // server knows about.
-  self.restore_listeners()
+  let restored = self.restore_listeners()
   let resolved = self.resolve(key)
   let known_md5 = match self.snapshot.get(resolved) {
     Some(value) => value.md5
     None => ""
   }
-  let _ = self.listeners.register(resolved, known_md5)
-  let items : Array[@protocol.ConfigListenItem] = [
-    { key: resolved, md5: self.listeners.md5_of(resolved), },
-  ]
+  // An already-watched key keeps the md5 it has been reporting; a new one
+  // starts from the snapshot's digest (empty on a first subscribe).
+  let md5 = if self.listeners.contains(resolved) {
+    self.listeners.md5_of(resolved)
+  } else {
+    known_md5
+  }
+  let items : Array[@protocol.ConfigListenItem] = [{ key: resolved, md5, }]
+  let generation = self.connection.generation()
   let changed = self.send_listen(items, true)
-  // Registration succeeded, so the server now agrees with this generation.
-  self.listened_generation.val = self.connection.generation()
+  // Register only after the server acknowledged. Registering first would leave
+  // a failed subscribe behind as a live subscription that starts firing later
+  // on its own.
+  if !self.listeners.contains(resolved) {
+    let _ = self.listeners.register(resolved, known_md5)
+  }
+  // Claim the new generation only if the replay of older listeners succeeded
+  // and the link did not change while this request was in flight. Otherwise
+  // leave the marker stale so the next call (or the recovery task) replays.
+  if restored && self.connection.generation() == generation {
+    self.listened_generation.val = generation
+  }
   changed
 }
 
@@ -78,14 +93,26 @@ pub async fn ConfigService::resubscribe_all(
     self.listened_generation.val = self.connection.generation()
     return []
   }
+  let generation = self.connection.generation()
   let changed = self.send_listen(self.listeners.items(), true)
-  self.listened_generation.val = self.connection.generation()
+  // If the link changed while the listen was in flight, the registration landed
+  // on a connection that is already gone. Leave the marker stale so it is sent
+  // again, rather than falsely recording the new generation as covered.
+  if self.connection.generation() == generation {
+    self.listened_generation.val = generation
+  }
   // Keep the changes reachable for `next_change` even if this call was made by
   // the restore path rather than by the caller.
   for key in changed {
     self.restored_changes.push(key)
   }
   changed
+}
+
+///|
+/// Whether the server-side listen set is known to match the live connection.
+pub fn ConfigService::is_synced(self : ConfigService) -> Bool {
+  self.listened_generation.val == self.connection.generation()
 }
 
 ///|
@@ -96,19 +123,32 @@ pub async fn ConfigService::resubscribe_all(
 /// operations, and the caller should see the failure of the operation it
 /// actually asked for — not a background repair it never requested. The
 /// generation stays stale on failure, so the next call tries again.
-async fn ConfigService::restore_listeners(self : ConfigService) -> Unit noraise {
+///
+/// Returns whether the listeners are known to be registered on the live
+/// connection after this call.
+pub async fn ConfigService::restore_listeners(
+  self : ConfigService,
+) -> Bool noraise {
   let generation = self.connection.generation()
   if generation == self.listened_generation.val {
-    return
+    return true
   }
   if self.listeners.size() == 0 {
     self.listened_generation.val = generation
-    return
+    return true
   }
   // Failure — and cancellation — leave the generation stale, so the next call
   // simply tries again. Re-registering is idempotent on the server, so a
   // half-finished attempt is not a state anyone has to clean up.
-  let _ = self.resubscribe_all() catch { _ => [] }
+  let outcome : Result[Array[@types.ConfigKey], @types.NacosError] = Ok(
+    self.resubscribe_all(),
+  ) catch {
+    err => Err(err)
+  }
+  match outcome {
+    Ok(_) => self.is_synced()
+    Err(_) => false
+  }
 }
 
 ///|
@@ -168,8 +208,7 @@ pub async fn ConfigService::next_change(
   self : ConfigService,
   timeout_ms : Int32,
 ) -> @types.ConfigKey? raise @types.NacosError {
-  self.restore_listeners()
-  self.pump_restored()
+  let _ = self.restore_listeners()
   match self.pushed_changes.pop() {
     Some(key) => Some(key)
     None => {

@@ -114,13 +114,18 @@ pub async fn NamingService::register_instance(
   key : @types.ServiceKey,
   instance : @types.Instance,
 ) -> Bool raise @types.NacosError {
-  self.restore()
+  let restored = self.restore()
   let resolved = self.resolve(key)
+  let generation = self.connection.generation()
   self.send_instance(resolved, @protocol.REGISTER_INSTANCE, instance)
   self.registry.add_registration(resolved, instance)
-  // The registration succeeded against this generation, so the replay state is
-  // current up to here.
-  self.synced_generation.val = self.connection.generation()
+  // Claim the generation only if the earlier state was fully replayed and the
+  // link did not change while this registration was in flight. A registration
+  // sent on a link that is already replaced would otherwise be recorded as
+  // synced even though the new server never heard of it.
+  if restored && self.connection.generation() == generation {
+    self.synced_generation.val = generation
+  }
   true
 }
 
@@ -136,7 +141,7 @@ pub async fn NamingService::deregister_instance(
   key : @types.ServiceKey,
   instance : @types.Instance,
 ) -> Bool raise @types.NacosError {
-  self.restore()
+  let _ = self.restore()
   let resolved = self.resolve(key)
   self.send_instance(resolved, @protocol.DEREGISTER_INSTANCE, instance)
   let _ = self.registry.remove_registration(resolved, instance)
@@ -278,14 +283,17 @@ pub async fn NamingService::subscribe(
   key : @types.ServiceKey,
   clusters : String,
 ) -> Array[@types.Instance] raise @types.NacosError {
-  self.restore()
+  let restored = self.restore()
   let resolved = self.resolve(key)
-  let _ = self.registry.subscribe(resolved, clusters)
+  let generation = self.connection.generation()
+  // Send first, then remember: a failed subscribe must not leave a registry
+  // entry that silently re-subscribes on the next reconnect.
   let instances = self.send_subscribe(resolved, clusters, true)
-  if instances.length() > 0 {
-    self.views[view_key_of(resolved)] = instances
+  let _ = self.registry.subscribe(resolved, clusters)
+  self.views[view_key_of(resolved)] = instances
+  if restored && self.connection.generation() == generation {
+    self.synced_generation.val = generation
   }
-  self.synced_generation.val = self.connection.generation()
   instances
 }
 
@@ -302,6 +310,7 @@ pub async fn NamingService::unsubscribe(
   let clusters = self.registry.clusters_of(resolved)
   let _ = self.send_subscribe(resolved, clusters, false)
   let _ = self.registry.unsubscribe(resolved)
+  let _ = self.views.remove(view_key_of(resolved))
   true
 }
 
@@ -315,20 +324,36 @@ pub async fn NamingService::unsubscribe(
 /// error on an operation that would otherwise have succeeded.
 ///
 /// Use `replay_all` when the failure itself is what matters.
-pub async fn NamingService::restore(self : NamingService) -> Unit noraise {
+///
+/// Returns whether the server-side state is known to match the live
+/// connection after this call.
+pub async fn NamingService::restore(self : NamingService) -> Bool noraise {
   let generation = self.connection.generation()
   if generation == self.synced_generation.val {
-    return
+    return true
   }
   if self.registry.replayable_registrations().length() == 0 &&
     self.registry.subscription_count() == 0 {
     self.synced_generation.val = generation
-    return
+    return true
   }
   // Failure — and cancellation — leave the generation stale, so the next
   // operation tries again. Both replays are idempotent on the server, so a
   // half-finished attempt is not a state anyone has to clean up.
-  let _ = self.replay() catch { _ => () }
+  let outcome : Result[Unit, @types.NacosError] = Ok(self.replay()) catch {
+    err => Err(err)
+  }
+  match outcome {
+    Ok(_) => self.is_synced()
+    Err(_) => false
+  }
+}
+
+///|
+/// Whether every registration and subscription is known to be live on the
+/// current connection.
+pub fn NamingService::is_synced(self : NamingService) -> Bool {
+  self.synced_generation.val == self.connection.generation()
 }
 
 ///|
@@ -348,6 +373,7 @@ pub async fn NamingService::replay_all(
 async fn NamingService::replay(
   self : NamingService,
 ) -> Unit raise @types.NacosError {
+  let generation = self.connection.generation()
   // Ephemeral registrations first: a service others watch should reappear
   // before this client acts on what it watches. The order also makes a
   // self-registered, self-watching client consistent — it is already in its
@@ -373,7 +399,11 @@ async fn NamingService::replay(
     // stored too — that is how the view learns a service has no live instances.
     self.views[view_key_of(subscription.key)] = instances
   }
-  self.synced_generation.val = self.connection.generation()
+  // A reconnect during the replay means part of it may have landed on the dead
+  // link. Leave the marker stale so the recovery/reconcile path replays again.
+  if self.connection.generation() == generation {
+    self.synced_generation.val = generation
+  }
 }
 
 ///|
@@ -441,6 +471,35 @@ async fn NamingService::send_subscribe(
 }
 
 ///|
+/// Decide what an empty push means, given the result of re-checking the service
+/// and the last known view.
+///
+/// - A non-empty re-check means the push was transient noise: keep the fresh
+///   list and mark it ignored.
+/// - A failed re-check must **not** be read as "the service is empty". Fall
+///   back to the last good view when there is one; an outage of the check is
+///   not an outage of the service.
+/// - Only a successful empty answer clears the view.
+fn resolve_empty_push(
+  refreshed : Array[@types.Instance]?,
+  last_view : Array[@types.Instance]?,
+) -> (Array[@types.Instance], Bool) {
+  match refreshed {
+    Some(instances) =>
+      if instances.length() > 0 {
+        (instances, true)
+      } else {
+        ([], false)
+      }
+    None =>
+      match last_view {
+        Some(view) => if view.length() > 0 { (view, true) } else { ([], false) }
+        None => ([], false)
+      }
+  }
+}
+
+///|
 /// The next instance change, or `None` when nothing arrives in time.
 ///
 /// Three things fold into `None`: the timeout, a push for a service this client
@@ -454,7 +513,7 @@ pub async fn NamingService::next_change(
   self : NamingService,
   timeout_ms : Int32,
 ) -> ServiceChange? raise @types.NacosError {
-  self.restore()
+  let _ = self.restore()
   let pushed = self.connection.next_naming_push(timeout_ms)
   match pushed {
     None => None
@@ -470,21 +529,23 @@ pub async fn NamingService::next_change(
               // An empty push is ambiguous: right after a subscribe the server
               // may push before it has loaded the service, but a service that
               // really shrank to zero pushes empty too. Ask the server which it
-              // is, rather than keeping the last view forever.
-              let current = self.get_all_instances(key, "", true) catch {
-                _ => []
+              // is, scoped to the same clusters the subscription uses. Include
+              // unhealthy instances: this is asking whether the service has
+              // instances at all, not whether any can take traffic.
+              let clusters = self.registry.clusters_of(key)
+              let refreshed : Array[@types.Instance]? = Some(
+                self.get_all_instances(key, clusters, false),
+              ) catch {
+                _ => None
               }
-              if current.length() > 0 {
-                instances = current
-                ignored = true
-              } else {
-                // Confirmed empty: drop the stale view so a caller that trusts
-                // `next_change` stops dialing dead addresses.
-                self.views[view_key] = []
-              }
-            } else {
-              self.views[view_key] = instances
+              let (resolved_instances, kept) = resolve_empty_push(
+                refreshed,
+                self.views.get(view_key),
+              )
+              instances = resolved_instances
+              ignored = kept
             }
+            self.views[view_key] = instances
             Some({ key, instances, empty_push_ignored: ignored, })
           } else {
             None

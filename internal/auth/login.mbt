@@ -86,6 +86,7 @@ pub async fn login(
   base_url : String,
   username : String,
   password : String,
+  timeout_ms~ : Int32 = 5000,
 ) -> LoginResult raise @types.NacosError {
   let url = base_url + login_path()
   let headers : Map[@http.CaseInsensitiveString, String] = Map([
@@ -94,31 +95,50 @@ pub async fn login(
       "application/x-www-form-urlencoded",
     ),
   ])
-  let (response, body) = @http.post(
-    url,
-    login_form_body(username, password),
-    headers~,
+  // The HTTP login is the one non-gRPC call the client makes, and it must not
+  // be able to wedge a connect/reconnect forever on a server that accepts the
+  // socket but never answers. The timeout covers connecting, headers and body.
+  let outcome : Result[(Int32, String)?, String] = Ok(
+    @async.with_timeout_opt(timeout_ms, () => {
+      let (response, body) = @http.post(
+        url,
+        login_form_body(username, password),
+        headers~,
+      )
+      let text = body.text() catch { _ => "" }
+      (response.code, text)
+    }),
   ) catch {
-    err => {
-      let detail = "login request failed: " + err.to_string()
+    err => Err(err.to_string())
+  }
+  match outcome {
+    Err(message) => {
+      let detail = "login request failed: " + message
       raise @types.NacosError::Transport(detail)
     }
+    Ok(None) => {
+      let detail = "login request timed out after " +
+        timeout_ms.to_string() +
+        "ms"
+      raise @types.NacosError::Transport(detail)
+    }
+    Ok(Some((code, text))) => {
+      // 403 is how Nacos says "wrong credentials" *and* how it says "auth is
+      // off" on some builds; both are auth problems from the caller's point of
+      // view, and the body distinguishes them.
+      if code == 403 {
+        let detail = "login rejected (403), wrong credentials or auth disabled on the server: " +
+          text[:120].to_owned()
+        raise @types.NacosError::Auth(detail)
+      }
+      if code != 200 {
+        let detail = "login failed with HTTP " +
+          code.to_string() +
+          ": " +
+          text[:120].to_owned()
+        raise @types.NacosError::Auth(detail)
+      }
+      parse_login_response(text)
+    }
   }
-  let text = body.text() catch { _ => "" }
-  // 403 is how Nacos says "wrong credentials" *and* how it says "auth is off" on
-  // some builds; both are auth problems from the caller's point of view, and the
-  // body distinguishes them.
-  if response.code == 403 {
-    let detail = "login rejected (403), wrong credentials or auth disabled on the server: " +
-      text[:120].to_owned()
-    raise @types.NacosError::Auth(detail)
-  }
-  if response.code != 200 {
-    let detail = "login failed with HTTP " +
-      response.code.to_string() +
-      ": " +
-      text[:120].to_owned()
-    raise @types.NacosError::Auth(detail)
-  }
-  parse_login_response(text)
 }

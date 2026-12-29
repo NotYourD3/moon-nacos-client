@@ -146,8 +146,10 @@ async fn[G] reconnect_once(
     None => core.next_addr()
   }
   // Refresh before dialling: a token that expired during the outage would make
-  // the handshake succeed and every request after it fail.
-  core.refresh_headers()
+  // the handshake succeed and every request after it fail. Use the address we
+  // are about to dial, which may be a ConnectReset redirect rather than the
+  // current entry of the configured list.
+  core.refresh_headers(addr)
   let generation = core.generation.val + 1
   let link = open_link(core, addr, generation, group)
   core.install(link)
@@ -169,20 +171,50 @@ async fn heartbeat_loop(core : Core) -> Unit {
     match core.link.val {
       None => ()
       Some(link) => {
-        let probe : Result[@protocol.Payload, @types.NacosError] = Ok(
-          unary_call(
-            link.channel,
-            "HealthCheckRequest",
-            @protocol.health_check_body(next_request_id()),
-            core.headers.val,
-            HEARTBEAT_TIMEOUT_MS,
-          ),
+        // Use the same token-renewal path as ordinary requests: an idle
+        // client's heartbeat must not keep presenting a credential that
+        // expired hours ago.
+        let headers : Result[Map[String, String], @types.NacosError] = Ok(
+          core.headers_for_request(),
         ) catch {
           err => Err(err)
         }
-        match probe {
-          Ok(_) => ()
+        match headers {
           Err(_) => core.mark_lost(link.generation)
+          Ok(headers) => {
+            let probe : Result[@protocol.Payload, @types.NacosError] = Ok(
+              unary_call(
+                link.channel,
+                "HealthCheckRequest",
+                @protocol.health_check_body(next_request_id()),
+                headers,
+                HEARTBEAT_TIMEOUT_MS,
+              ),
+            ) catch {
+              err => Err(err)
+            }
+            match probe {
+              Err(_) => core.mark_lost(link.generation)
+              Ok(payload) => {
+                // A transport-level reply is not enough: the server can answer
+                // a protocol-level failure (an expired token, an unregistered
+                // connection) inside a well-formed payload. Treat only a
+                // success result as proof the link is alive.
+                let meta : Result[@protocol.ResponseMeta, @types.NacosError] = Ok(
+                  @protocol.parse_response_meta(payload.json_text()),
+                ) catch {
+                  err => Err(err)
+                }
+                match meta {
+                  Ok(meta) =>
+                    if !meta.is_success() {
+                      core.mark_lost(link.generation)
+                    }
+                  Err(_) => core.mark_lost(link.generation)
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -309,7 +341,13 @@ async fn send_control(
   type_name : String,
   body : String,
 ) -> Unit {
-  let _ = link.stream.send(encode_request(type_name, body, core.headers.val)) catch {
+  // Acknowledgements are requests too: the token can expire while the stream
+  // stays open. Refresh best-effort; a failure here is equivalent to a write
+  // failure and the link report will surface it.
+  let headers : Map[String, String] = core.headers_for_request() catch {
+    _ => core.headers.val
+  }
+  let _ = link.stream.send(encode_request(type_name, body, headers)) catch {
     _ => ()
   }
 }

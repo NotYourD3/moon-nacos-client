@@ -181,3 +181,20 @@ test "truncate keeps long bodies readable" {
   assert_true(shortened.has_suffix("…"))
   assert_eq(truncate("short", 120), "short")
 }
+
+///|
+test "json_escape escapes every C0 control character" {
+  // Raw control characters are illegal inside a JSON string; before this they
+  // went through verbatim and the server's parser rejected the whole request.
+  let raw = "a" + "\u{01}" + "b" + "\u{0c}" + "c" + "\u{1f}"
+  let body = "{\"v\":\"" + json_escape(raw) + "\"}"
+  let json = parse_body(body)
+  assert_eq(json_field_string(json, "v"), raw)
+}
+
+///|
+test "json_escape leaves ordinary text and escapes quotes and backslashes" {
+  let raw = "line1\nline2\t\"quoted\" \\ end"
+  let body = "{\"v\":\"" + json_escape(raw) + "\"}"
+  assert_eq(json_field_string(parse_body(body), "v"), raw)
+}

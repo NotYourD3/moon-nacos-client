@@ -62,14 +62,17 @@ pub fn NamingRegistry::subscribe(
   key : @types.ServiceKey,
   clusters : String,
 ) -> ServiceSubscription {
-  match self.find_subscription(key) {
-    Some(existing) => existing
-    None => {
-      let subscription : ServiceSubscription = { key, clusters, }
-      self.subscriptions.push(subscription)
-      subscription
+  for index, entry in self.subscriptions {
+    if entry.key.equals(key) {
+      // Re-subscribing with a different cluster filter replaces the remembered
+      // one: replay and unsubscribe must use the filter the server last saw.
+      self.subscriptions[index] = { key, clusters, }
+      return self.subscriptions[index]
     }
   }
+  let subscription : ServiceSubscription = { key, clusters, }
+  self.subscriptions.push(subscription)
+  subscription
 }
 
 ///|

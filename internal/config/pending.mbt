@@ -7,8 +7,8 @@
 // every key whose server-side digest differs from ours.
 //
 // Those keys are not pushes, so they cannot arrive through `next_push`. They are
-// queued here and drained by `next_change` first, which keeps one loop shape for
-// the caller: keep asking for changes, get them all, in order.
+// queued here and drained by the dispatcher, which moves them into the normal
+// delivery path: visible to `next_change` and firing callbacks, in order.
 
 ///|
 /// A queue of keys that changed while the client was disconnected.

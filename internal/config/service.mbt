@@ -41,9 +41,9 @@ pub struct ConfigService {
   listened_generation : Ref[Int32]
   /// Keys the server reported as changed when the listeners were restored.
   ///
-  /// Drained by `next_change` before it reads the push stream. Without it the
-  /// changes that happened during the outage would only be noticed on the
-  /// *next* change, which for a config nobody touches again means never.
+  /// Drained by the dispatcher, which moves each key into `pushed_changes` for
+  /// `next_change` and invokes callbacks — so both styles get the changes that
+  /// happened during an outage, not only the next live push.
   restored_changes : PendingChanges
   /// Callbacks attached by `add_listener`.
   callbacks : ConfigCallbackRegistry
@@ -189,7 +189,15 @@ pub async fn ConfigService::get_config(
       self.snapshot.put(resolved, value)
       Some(value)
     }
-    Absent => None
+    Absent => {
+      // The server looked and said the key is gone. Drop both the cached value
+      // and the listen digest: keeping either would let a later network failure
+      // resurrect a config that was deliberately deleted, or make a reconnect
+      // re-report the deletion forever.
+      self.listeners.set_md5(resolved, "")
+      self.snapshot.remove(resolved)
+      None
+    }
     Stale(value) => Some(value)
   }
 }

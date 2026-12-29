@@ -6,7 +6,7 @@ import {
 }
 
 // Values
-pub async fn login(String, String, String) -> LoginResult raise @types.NacosError
+pub async fn login(String, String, String, timeout_ms? : Int32) -> LoginResult raise @types.NacosError
 
 pub fn login_form_body(String, String) -> String
 

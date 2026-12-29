@@ -29,7 +29,7 @@ Persistent instances (`ephemeral = false`) now work end to end.
   instance (healthy or not) as `ServiceDetail`, with `instance_count()` /
   `healthy_count()` helpers. A service with nothing registered returns zero instances.
 - `cmd/catalog` — self-checking example for listing, paging and detail against a live
-  Nacos (prints `RESULT: PASS`); unit tests grew from 162 to 170.
+  Nacos (prints `RESULT: PASS`); unit tests grew from 162 to 178.
 
 ### Changed
 
@@ -39,6 +39,21 @@ Persistent instances (`ephemeral = false`) now work end to end.
   Replaying one would resurrect an instance removed while this client was offline.
 - `NacosClient`/`Instance` docs and README no longer list persistent instances as
   unsupported. `moon test` now counts 162 tests.
+
+### Fixed
+
+- Transport: when a link is lost or replaced, its pump task and channel are now closed
+  instead of being left parked on a blocking read, and every reconnect candidate logs in
+  against the address it is about to dial (with a bounded login timeout). Heartbeats and
+  control requests refresh the access token and treat a non-success `ResponseMeta` as a
+  dead link.
+- JSON encoding: `json_escape` escapes every C0 control character, so metadata values
+  cannot produce invalid JSON.
+- Config and naming services no longer advance their synced generation when a request
+  completed on a link that had already been replaced; a 250 ms reconciler replays
+  registrations/listeners again if a reconnect raced with an API call. Failed
+  `add_listener` calls roll back the callback, `Absent` config reads clear stale snapshot
+  entries, and callbacks are restored/replayed safely.
 
 ## 0.1.5 — 2026-12-27
 

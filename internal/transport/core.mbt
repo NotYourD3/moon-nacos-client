@@ -136,7 +136,38 @@ fn Core::mark_lost(self : Core, generation : Int32) -> Unit {
   if !self.is_current(generation) {
     return
   }
-  self.link.val = None
+  // Release the link we are abandoning instead of only forgetting it. The old
+  // pump is parked on a read that closing the socket does not wake, so it has
+  // to be cancelled explicitly or it lingers (with its fd) until the peer
+  // closes; `install` cannot do this later because `link` is None by then.
+  match self.link.val {
+    Some(link) if link.generation == generation => {
+      self.link.val = None
+      link.pump.cancel()
+      link.channel.close()
+    }
+    _ => ()
+  }
+  self.wake.signal()
+}
+
+///|
+/// The pump task's own exit report.
+///
+/// Identical to `mark_lost` except it does not cancel the pump — the pump is
+/// the task calling this, and it has already returned from `read_pump`. Closing
+/// the channel is still right: it releases the fd.
+fn Core::mark_pump_exited(self : Core, generation : Int32) -> Unit {
+  if !self.is_current(generation) {
+    return
+  }
+  match self.link.val {
+    Some(link) if link.generation == generation => {
+      self.link.val = None
+      link.channel.close()
+    }
+    _ => ()
+  }
   self.wake.signal()
 }
 
@@ -148,7 +179,12 @@ fn Core::mark_lost(self : Core, generation : Int32) -> Unit {
 /// keep reading frames for a stream nobody will ever look at again.
 async fn Core::install(self : Core, next : Link) -> Unit noraise {
   match self.link.val {
-    Some(previous) => previous.pump.cancel()
+    Some(previous) => {
+      // A `ConnectResetRequest` replaces a healthy link, so its reader has to
+      // be stopped and its socket closed here rather than left to notice.
+      previous.pump.cancel()
+      previous.channel.close()
+    }
     None => ()
   }
   self.generation.val = next.generation

@@ -62,6 +62,7 @@ pub struct ConfigService {
 }
 pub async fn ConfigService::add_listener(Self, @types.ConfigKey, (@types.ConfigKey, @types.ConfigValue?) -> Unit) -> Unit raise @types.NacosError
 pub async fn ConfigService::get_config(Self, @types.ConfigKey) -> @types.ConfigValue? raise @types.NacosError
+pub fn ConfigService::is_synced(Self) -> Bool
 pub fn ConfigService::listener_count(Self) -> Int32
 pub async fn ConfigService::load_snapshot(Self, String) -> Int32 raise @types.NacosError
 pub fn ConfigService::new(@transport.Connection, String, Int32) -> Self
@@ -69,6 +70,7 @@ pub async fn ConfigService::next_change(Self, Int32) -> @types.ConfigKey? raise 
 pub async fn ConfigService::publish_config(Self, @types.ConfigKey, String, String) -> Bool raise @types.NacosError
 pub async fn ConfigService::remove_config(Self, @types.ConfigKey) -> Bool raise @types.NacosError
 pub async fn ConfigService::remove_listener(Self, @types.ConfigKey) -> Bool raise @types.NacosError
+pub async fn ConfigService::restore_listeners(Self) -> Bool noraise
 pub async fn ConfigService::resubscribe_all(Self) -> Array[@types.ConfigKey] raise @types.NacosError
 pub async fn ConfigService::run_dispatcher(Self) -> Unit
 pub async fn ConfigService::save_snapshot(Self, String) -> Int32 raise @types.NacosError
