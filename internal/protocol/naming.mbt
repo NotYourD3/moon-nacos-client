@@ -10,10 +10,15 @@
 //   PersistentInstanceRequest — same body as InstanceRequest, different
 //                          payload class; used for `ephemeral = false`
 //   ServiceQueryRequest    + { cluster, healthyOnly, udpPort }
+//   ServiceListRequest     + { pageNo, pageSize, selector }        (serviceName ""
+//                                                                  and groupName = the
+//                                                                  group to list)
 //   SubscribeServiceRequest + { subscribe, clusters }
 //
 //   InstanceResponse        — no body of interest, resultCode is the answer
-//   QueryServiceResponse    — { serviceInfo: { name, groupName, hosts: [Instance] } }
+//   QueryServiceResponse    — { serviceInfo: { name, groupName, clusters, hosts: [Instance] } }
+//   ServiceListResponse     — { count, serviceNames: [String] }; count is the
+//                          total in the group, serviceNames is one page
 //   SubscribeServiceResponse — same `serviceInfo` shape as a query
 //   NotifySubscriberRequest — { serviceInfo } only                       (server push)
 //
@@ -153,6 +158,33 @@ pub fn service_query_body(
 }
 
 ///|
+/// Body of a `ServiceListRequest`.
+///
+/// The header carries the namespace and the group to list; `serviceName` is
+/// empty because this call is not about one service. `pageNo` is **1-based** —
+/// the server computes `(pageNo - 1) * pageSize` — and `pageSize` is the page
+/// length, not an offset.
+///
+/// `selector` is omitted on purpose: 2.4.3's handler ignores it, and leaving it
+/// out keeps the body identical to the Java client's call without a selector.
+pub fn service_list_body(
+  request_id : String,
+  namespace_id : String,
+  group_name : String,
+  page_no : Int32,
+  page_size : Int32,
+) -> String {
+  let mut out = "{"
+  out += "\"namespace\":\"" + json_escape(namespace_id) + "\","
+  out += "\"serviceName\":\"\","
+  out += "\"groupName\":\"" + json_escape(group_name) + "\","
+  out += "\"pageNo\":" + page_no.to_string() + ","
+  out += "\"pageSize\":" + page_size.to_string() + ","
+  out += request_tail(request_id)
+  out + "}"
+}
+
+///|
 /// Body of a `SubscribeServiceRequest`.
 ///
 /// `subscribe = true` adds this service to the connection's subscription set and
@@ -183,6 +215,8 @@ pub fn subscribe_service_body(
 pub(all) struct ServiceInfo {
   name : String
   group_name : String
+  /// Comma-separated clusters the server reports for this service, or `""`.
+  clusters : String
   instances : Array[@types.Instance]
 }
 
@@ -252,10 +286,12 @@ fn service_info_of(json : Json) -> ServiceInfo {
   let instances : Array[@types.Instance] = []
   let mut name = ""
   let mut group_name = ""
+  let mut clusters = ""
   match json_field(json, "serviceInfo") {
     Some(info) => {
       name = json_field_string(info, "name")
       group_name = json_field_string(info, "groupName")
+      clusters = json_field_string(info, "clusters")
       match json_field(info, "hosts") {
         Some(Array(hosts)) =>
           for host in hosts {
@@ -269,7 +305,7 @@ fn service_info_of(json : Json) -> ServiceInfo {
     }
     None => ()
   }
-  { name, group_name, instances, }
+  { name, group_name, clusters, instances, }
 }
 
 ///|
@@ -283,6 +319,51 @@ pub fn parse_query_service_response(
   body : String,
 ) -> Array[@types.Instance] raise @types.NacosError {
   service_info_of(parse_body(body)).instances
+}
+
+///|
+/// Read a `QueryServiceResponse` as a service detail, keeping the clusters the
+/// server reports alongside the hosts.
+///
+/// Same body as the instance query; the difference is that the detail keeps the
+/// server's `clusters` label instead of discarding it. A missing `serviceInfo`
+/// reads as a service with no instances rather than a parse failure, the same
+/// way a query does.
+pub fn parse_service_detail_response(
+  body : String,
+  key : @types.ServiceKey,
+) -> @types.ServiceDetail raise @types.NacosError {
+  let info = service_info_of(parse_body(body))
+  { key, clusters: info.clusters, instances: info.instances, }
+}
+
+///|
+/// Read a `ServiceListResponse`: the total number of services in the group and
+/// one page of their names.
+///
+/// `count` is the total before pagination — a group with 30 services answers
+/// page 1 of size 10 with `count = 30` and 10 names. `serviceNames` is a page,
+/// so an empty page is normal (page past the end, or an empty group) and not an
+/// error.
+///
+/// A malformed entry (non-string) is skipped instead of aborting the whole
+/// page: one bad element should not hide the twenty valid names next to it.
+pub fn parse_service_list_response(
+  body : String,
+) -> @types.ServiceList raise @types.NacosError {
+  let json = parse_body(body)
+  let names : Array[String] = []
+  match json_field(json, "serviceNames") {
+    Some(Array(items)) =>
+      for item in items {
+        match item {
+          String(text) => names.push(text)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  { total_count: json_field_int(json, "count"), names, }
 }
 
 ///|

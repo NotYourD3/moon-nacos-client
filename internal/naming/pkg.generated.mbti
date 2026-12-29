@@ -1,4 +1,4 @@
-// Generated file, DON'T EDIT IT
+// Generated using `moon info`, DON'T EDIT IT
 package "NotYourD3/moon-nacos-client/internal/naming"
 
 import {
@@ -47,6 +47,8 @@ pub struct NamingService {
 }
 pub async fn NamingService::deregister_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
 pub async fn NamingService::get_all_instances(Self, @types.ServiceKey, String, Bool) -> Array[@types.Instance] raise @types.NacosError
+pub async fn NamingService::get_service_detail(Self, @types.ServiceKey) -> @types.ServiceDetail raise @types.NacosError
+pub async fn NamingService::list_services(Self, String, Int32, Int32) -> @types.ServiceList raise @types.NacosError
 pub fn NamingService::new(@transport.Connection, String, Int32) -> Self
 pub async fn NamingService::next_change(Self, Int32) -> @types.ServiceChange? raise @types.NacosError
 pub async fn NamingService::register_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError

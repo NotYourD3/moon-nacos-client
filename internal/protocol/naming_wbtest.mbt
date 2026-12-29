@@ -301,3 +301,80 @@ test "a persistent instance's body still marks it non-ephemeral" {
     _ => fail("instance.ephemeral should be false")
   }
 }
+
+///|
+test "service list body carries namespace, group and 1-based paging" {
+  let body = service_list_body("r9", "dev", "OPS", 2, 10)
+  let json = parse_body(body)
+  assert_eq(json_field_string(json, "namespace"), "dev")
+  // Listing is group-scoped, not service-scoped: an accidental service name
+  // here would make the server filter to nothing.
+  assert_eq(json_field_string(json, "serviceName"), "")
+  assert_eq(json_field_string(json, "groupName"), "OPS")
+  assert_eq(json_field_int(json, "pageNo"), 2)
+  assert_eq(json_field_int(json, "pageSize"), 10)
+  assert_eq(json_field_string(json, "requestId"), "r9")
+}
+
+///|
+test "service list response separates group total from this page" {
+  let body = "{\"count\":25,\"serviceNames\":[\"order-service\",\"user-service\"],\"resultCode\":200}"
+  let list = parse_service_list_response(body)
+  assert_eq(list.total_count, 25)
+  assert_eq(list.names.length(), 2)
+  assert_eq(list.names[0], "order-service")
+  assert_eq(list.names[1], "user-service")
+}
+
+///|
+test "an empty service list page is a normal answer" {
+  // A page past the end, or a group with no services: the server omits or
+  // empties serviceNames, and that must not be a parse failure.
+  let from_empty = parse_service_list_response(
+    "{\"count\":0,\"serviceNames\":[],\"resultCode\":200}",
+  )
+  assert_eq(from_empty.total_count, 0)
+  assert_eq(from_empty.names.length(), 0)
+  let from_missing = parse_service_list_response(
+    "{\"count\":3,\"resultCode\":200}",
+  )
+  assert_eq(from_missing.total_count, 3)
+  assert_eq(from_missing.names.length(), 0)
+}
+
+///|
+test "non-string service list entries are skipped, not fatal" {
+  let list = parse_service_list_response(
+    "{\"count\":3,\"serviceNames\":[\"a\",7,null,\"b\"]}",
+  )
+  assert_eq(list.total_count, 3)
+  assert_eq(list.names.length(), 2)
+  assert_eq(list.names[0], "a")
+  assert_eq(list.names[1], "b")
+}
+
+///|
+test "service detail keeps clusters and every instance state" {
+  let key = @types.ServiceKey::new("order-service").with_namespace("dev")
+  let body = "{\"serviceInfo\":{\"name\":\"order-service\",\"groupName\":\"DEFAULT_GROUP\",\"clusters\":\"zone-a,zone-b\",\"hosts\":[{\"ip\":\"10.0.0.7\",\"port\":8080,\"healthy\":true,\"enabled\":true,\"ephemeral\":false},{\"ip\":\"10.0.0.8\",\"port\":8080,\"healthy\":false,\"enabled\":true,\"ephemeral\":true}]},\"resultCode\":200}"
+  let detail = parse_service_detail_response(body, key)
+  // The detail keeps the cluster label the plain instance query drops.
+  assert_eq(detail.clusters, "zone-a,zone-b")
+  assert_eq(detail.key.namespace_id, "dev")
+  // Both hosts come back even though one is unhealthy: a detail that hid
+  // failing nodes would make an outage look like a shrink.
+  assert_eq(detail.instance_count(), 2)
+  assert_eq(detail.healthy_count(), 1)
+  assert_eq(detail.instances[0].ip, "10.0.0.7")
+  assert_false(detail.instances[0].ephemeral)
+  assert_false(detail.instances[1].healthy)
+}
+
+///|
+test "a service detail with no serviceInfo reads as empty, not an error" {
+  let key = @types.ServiceKey::new("never-registered")
+  let detail = parse_service_detail_response("{\"resultCode\":200}", key)
+  assert_eq(detail.clusters, "")
+  assert_eq(detail.instance_count(), 0)
+  assert_eq(detail.healthy_count(), 0)
+}

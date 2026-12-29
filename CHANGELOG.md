@@ -22,6 +22,14 @@ Persistent instances (`ephemeral = false`) now work end to end.
 - `scripts/e2e_persistent.sh` — starts Nacos, registers through `serve`, checks an
   independent query sees `ephemeral=false healthy=true`, kills the provider, waits
   past the ephemeral heartbeat window, restarts Nacos, and finally deregisters.
+- `NamingClient::list_services(group_name, page_no, page_size)` — one page of service
+  names in a group plus the group's `total_count` (`ServiceList`). `group_name == ""`
+  means `DEFAULT_GROUP`; `page_no` is 1-based. Stateless query, not replayed.
+- `NamingClient::get_service_detail(key)` — the server's `clusters` label and every
+  instance (healthy or not) as `ServiceDetail`, with `instance_count()` /
+  `healthy_count()` helpers. A service with nothing registered returns zero instances.
+- `cmd/catalog` — self-checking example for listing, paging and detail against a live
+  Nacos (prints `RESULT: PASS`); unit tests grew from 162 to 170.
 
 ### Changed
 

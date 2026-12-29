@@ -51,3 +51,29 @@ test "NacosError is re-exported with its retry classification" {
   assert_true(err.is_retryable())
   assert_false(@moon-nacos-client.NacosError::Auth("nope").is_retryable())
 }
+
+///|
+test "ServiceDetail counts instances and healthy ones" {
+  let healthy = @moon-nacos-client.Instance::new("10.0.0.7", 8080)
+  let unhealthy = {
+    ..@moon-nacos-client.Instance::new("10.0.0.8", 8080),
+    healthy: false,
+  }
+  let detail : @moon-nacos-client.ServiceDetail = {
+    key: @moon-nacos-client.ServiceKey::new("order-service"),
+    clusters: "zone-a",
+    instances: [healthy, unhealthy],
+  }
+  assert_eq(detail.instance_count(), 2)
+  assert_eq(detail.healthy_count(), 1)
+}
+
+///|
+test "ServiceList exposes total count and page names" {
+  let list : @moon-nacos-client.ServiceList = {
+    total_count: 12,
+    names: ["a", "b"],
+  }
+  assert_eq(list.total_count, 12)
+  assert_eq(list.names.length(), 2)
+}

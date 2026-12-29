@@ -104,6 +104,14 @@ pub(all) struct ServiceChange {
   empty_push_ignored : Bool
 }
 
+pub(all) struct ServiceDetail {
+  key : ServiceKey
+  clusters : String
+  instances : Array[Instance]
+}
+pub fn ServiceDetail::healthy_count(Self) -> Int32
+pub fn ServiceDetail::instance_count(Self) -> Int32
+
 pub(all) struct ServiceKey {
   service_name : String
   group_name : String
@@ -114,6 +122,11 @@ pub fn ServiceKey::new(String) -> Self
 pub fn ServiceKey::to_string(Self) -> String
 pub fn ServiceKey::with_group(Self, String) -> Self
 pub fn ServiceKey::with_namespace(Self, String) -> Self
+
+pub(all) struct ServiceList {
+  total_count : Int32
+  names : Array[String]
+}
 
 // Type aliases
 

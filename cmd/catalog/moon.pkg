@@ -1,0 +1,12 @@
+supported_targets = "native"
+
+// Service catalogue against a live Nacos: list_services (group total + 1-based
+// paging) and get_service_detail (clusters + every instance state). See the
+// header of `main.mbt`.
+
+import {
+  "NotYourD3/moon-nacos-client",
+  "moonbitlang/async",
+}
+
+pkgtype(kind: "executable")

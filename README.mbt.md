@@ -51,7 +51,7 @@ implement one.
 | P1 | gRPC long connection, address resolution, handshake, username/password login with token renewal before expiry, request–response correlation | done |
 | P1 | Automatic reconnect: exponential backoff with jitter, server failover, liveness heartbeat, subscription restore | done |
 | P2 | Config: `get_config` / `publish_config` / `publish_config_cas` / `remove_config`, `subscribe` + push-driven change events, `add_listener` / `remove_listener` callback listeners, in-memory snapshot fallback | done |
-| P3 | Naming: register/deregister (ephemeral and persistent), `get_all_instances` / `select_instances` / `select_one`, weighted pick, instance pushes, empty-push guard, automatic replay on reconnect | done |
+| P3 | Naming: register/deregister (ephemeral and persistent), `list_services` / `get_service_detail`, `get_all_instances` / `select_instances` / `select_one`, weighted pick, instance pushes, empty-push guard, automatic replay on reconnect | done |
 | — | Stretch: on-disk snapshot (`save_snapshot` / `load_snapshot`) | done |
 | — | Stretch: HTTP fallback transport, TLS | not started |
 
@@ -62,8 +62,9 @@ and the subscription came back for an **independent process** (see `scripts/e2e_
 Persistent instances (`ephemeral = false`) travel through `PersistentInstanceRequest` and are
 stored by the server independently of the connection: an independent client discovers them,
 they outlive the registering process and a Nacos restart, and deregistration removes them
-(see `scripts/e2e_persistent.sh`). 162 tests run without a server; the `cmd/*` examples are
-the ones that need one.
+(see `scripts/e2e_persistent.sh`). Service listing and detail (`list_services`,
+`get_service_detail`) are checked against the live server by `cmd/catalog`. 170 tests run
+without a server; the `cmd/*` examples are the ones that need one.
 
 A separate consumer, [nacos-greeter-demo](https://github.com/NotYourD3/nacos-greeter-demo),
 is built entirely from the published mooncakes package (`moon add
@@ -140,11 +141,18 @@ keeps firing after a server restart.
 ## Service discovery
 
 `client.naming()` exposes `register_instance` / `deregister_instance`,
-`get_all_instances`, `subscribe` (which **returns the current instance list** — the
-subscriber's initial value), `next_instance_change`, and `select_one` for a weighted
-pick over healthy, enabled, positive-weight instances. Registrations are ephemeral by
-default; both registrations and subscriptions are replayed after a reconnect, so an
-outage leaves the service neither invisible nor deaf.
+`list_services`, `get_service_detail`, `get_all_instances`, `subscribe` (which **returns
+the current instance list** — the subscriber's initial value), `next_instance_change`,
+and `select_one` for a weighted pick over healthy, enabled, positive-weight instances.
+Registrations are ephemeral by default; both registrations and subscriptions are
+replayed after a reconnect, so an outage leaves the service neither invisible nor deaf.
+
+`list_services(group_name, page_no, page_size)` returns one page of service names plus
+the group's total count (`total_count`), with **1-based** `page_no` and `""` meaning
+`DEFAULT_GROUP` — the same default `ServiceKey::new` uses. `get_service_detail(key)`
+returns the server's cluster label and **every** instance (healthy or not, enabled or
+not), with `instance_count()` / `healthy_count()` helpers; a service with nothing
+registered is a successful answer with zero instances. Both are stateless queries.
 
 Pass `ephemeral = false` (`Instance::with_ephemeral(instance, false)`) to register a
 **persistent** instance instead. It is sent as a `PersistentInstanceRequest` and stored by
@@ -237,6 +245,7 @@ cmd/recovery_observer/   # two-process audit: independent discovery client
 cmd/listener/            # callback listener lifecycle against a real server
 cmd/listener_watch/      # long-running listener used by the restart audit below
 cmd/persistent/          # persistent instance: serve / register / query / deregister
+cmd/catalog/             # service list (total + paging) and detail against a live server
 scripts/e2e_recovery.sh  # kills/restarts Nacos and checks the above pair
 scripts/e2e_listener.sh  # external edits + restart against a callback listener
 scripts/e2e_persistent.sh # persistent instance lifecycle across client and server death
@@ -264,7 +273,7 @@ moon fmt --check
 ```
 
 CI runs exactly these four steps on Ubuntu and macOS for every push to `main`; the badge
-at the top of this file reflects the latest run. Locally, 162 tests pass without a server.
+at the top of this file reflects the latest run. Locally, 170 tests pass without a server.
 
 Server-side state is restored **on the reconnect itself**, not on the next application
 call: the transport publishes a generation event for every newly installed link and the
@@ -286,6 +295,7 @@ The examples need a running server:
 startup.cmd -m standalone            # in the Nacos distribution
 timeout 30 moon run cmd/main                # minimal quick-start
 timeout 30 moon run cmd/persistent -- query  # persistent instance lookup (see script)
+timeout 30 moon run cmd/catalog             # service list + detail (prints RESULT: PASS)
 timeout 60 moon run cmd/example
 timeout 60 moon run cmd/listener             # callback listener life cycle
 timeout 60 moon run cmd/discovery
@@ -301,11 +311,12 @@ the parked reader, so the enclosing task group waits for the server to hang up. 
 
 | Layer | What it checks | How to run |
 |---|---|---|
-| Unit / whitebox | 162 tests: envelope codec, address parsing, request ids, reconnect state machine, auth token renewal, listen registry, callback registry, naming registry dedup, persistent vs ephemeral replay selection, weighted pick, empty-push guard, snapshot | `moon test` |
-| Protocol examples | Config round trip (`cmd/example`), callback listener life cycle (`cmd/listener`), naming round trip (`cmd/discovery`), server-restart survival on both halves (`cmd/reconnect`, `cmd/naming_reconnect`) | against a live Nacos 2.4.3 |
+| Unit / whitebox | 170 tests: envelope codec, address parsing, request ids, reconnect state machine, auth token renewal, listen registry, callback registry, naming registry dedup, persistent vs ephemeral replay selection, service list paging, service detail parsing, weighted pick, empty-push guard, snapshot | `moon test` |
+| Protocol examples | Config round trip (`cmd/example`), callback listener life cycle (`cmd/listener`), naming round trip (`cmd/discovery`), service list + detail (`cmd/catalog`), server-restart survival on both halves (`cmd/reconnect`, `cmd/naming_reconnect`) | against a live Nacos 2.4.3 |
 | Two-process recovery audit | A silent provider re-registers after a Nacos restart; an independent observer discovers it again | `bash scripts/e2e_recovery.sh` (also `.github/workflows/recovery-e2e.yml`) |
 | Callback listener audit | External edit delivered to the callback; callback still fires after a Nacos restart | `bash scripts/e2e_listener.sh` |
 | Persistent instance audit | Provider killed and Nacos restarted — the instance stays registered; deregister removes it | `bash scripts/e2e_persistent.sh` |
+| Service catalogue | Group total, 1-based paging, detail clusters / counts, empty service after deregistration — prints `RESULT: PASS` | `timeout 30 moon run cmd/catalog` |
 
 CI (`.github/workflows/check.yml`) runs `moon fmt --check`, `moon check --deny-warn` and
 `moon test` on Linux, macOS and Windows for every push. The manual `Recovery E2E` workflow

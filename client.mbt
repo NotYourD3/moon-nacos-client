@@ -36,6 +36,14 @@ pub type Instance = @types.Instance
 pub type ServiceChange = @types.ServiceChange
 
 ///|
+/// One page of service names in a group, with the group's total count.
+pub type ServiceList = @types.ServiceList
+
+///|
+/// A service's clusters and every instance, healthy or not.
+pub type ServiceDetail = @types.ServiceDetail
+
+///|
 pub type NacosError = @types.NacosError
 
 ///|
@@ -563,6 +571,37 @@ pub async fn NamingClient::get_all_instances_in(
   healthy_only : Bool,
 ) -> Array[@types.Instance] raise @types.NacosError {
   self.inner.get_all_instances(key, clusters, healthy_only)
+}
+
+///|
+/// One page of service names in a group.
+///
+/// `group_name == ""` means `DEFAULT_GROUP`, the same default `ServiceKey::new`
+/// uses. `page_no` is 1-based; `total_count` is the number of services in the
+/// whole group, not the length of `names`.
+///
+/// A stateless query: no state is remembered and nothing is replayed after a
+/// reconnect.
+pub async fn NamingClient::list_services(
+  self : NamingClient,
+  group_name : String,
+  page_no : Int32,
+  page_size : Int32,
+) -> @types.ServiceList raise @types.NacosError {
+  self.inner.list_services(group_name, page_no, page_size)
+}
+
+///|
+/// One service's clusters and every instance, healthy or not.
+///
+/// `healthy_count` / `instance_count` on the result answer "how many of them
+/// are healthy" without another query. A service with nothing registered comes
+/// back with zero instances rather than an error.
+pub async fn NamingClient::get_service_detail(
+  self : NamingClient,
+  key : @types.ServiceKey,
+) -> @types.ServiceDetail raise @types.NacosError {
+  self.inner.get_service_detail(key)
 }
 
 ///|

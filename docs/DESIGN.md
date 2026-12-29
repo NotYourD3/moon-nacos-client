@@ -447,6 +447,8 @@ L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自�
 `internal/naming/{service,registry,select}.mbt`。
 
 - `register_instance` / `deregister_instance`：注册/注销实例。`ephemeral=true` 走 `InstanceRequest`，连接断开由服务端清理，重连后由恢复任务主动重放（`restore` 是兜底）；`ephemeral=false` 走 `PersistentInstanceRequest`，存入服务端持久化存储，不随连接消亡，也不参与重放。`deregister_instance` 按实例的 `ephemeral` 选同一类请求，选错会落到另一张表里而静默无效。
+- `list_services`：按 group 分页列服务名，返回该 group 的总数 `total_count` 与一页名字；`pageNo` 为 1 基，`group_name=""` 归一化为 `DEFAULT_GROUP`（服务端按组名精确匹配）。无状态查询，不参与重放。
+- `get_service_detail`：查 `ServiceQueryRequest`（`healthyOnly=false`），返回服务端给的 `clusters` 与服务下**全部**实例，附 `instance_count()` / `healthy_count()`；未注册过实例的服务返回 0 个实例而非错误。
 - `get_all_instances` / `get_all_instances_in`：返回实例列表，可按 `clusters`、`healthy_only` 过滤。
 - `select_instances` / `select_one`：前者过滤 `healthy && enabled && weight>0`，后者按权重取一个，无可用返回 `None`。
 - `subscribe` / `unsubscribe`：`subscribe` **返回当前实例列表**作为订阅者的初始值，推送由 `next_instance_change` 拉取；推空保护见 §7.3。
@@ -476,13 +478,14 @@ L3 的 generation 比对降级为兜底（异步任务尚未跑到时仍能自�
 - [x] 实例增减后列表在预期时间内更新（含推送），并用独立查询核对。
 - [x] `weighted_pick` 在固定 roll 下分区可验；全部不可选返回 `None`。
 - [x] 推空保护生效（空推送回查服务端消歧：非空则保留视图并置 `empty_push_ignored`，确认为空则清空视图）。
+- [x] `list_services` / `get_service_detail`：真机验证 group 总数与 1 基分页（第 1 页 1 条、越界页为空、总数仍为 2）、详情 `clusters` 与实例计数、空服务返回 0、注销后归零（`cmd/catalog` 输出 `RESULT: PASS`）。
 - [x] 重连后实例自动重注册、订阅自动恢复。**必须**用双进程验证：注册方注册后不再调用任何命名 API，独立进程在服务端重启后仍能发现实例（`scripts/e2e_recovery.sh`）。
 
 真机记录（Nacos 2.4.3 standalone）：
 
 - `cmd/discovery`：查询 1 个实例 → 另一连接注册后收到 2 个实例的推送 → 注销后收到 1 个实例的推送，独立查询同为 1 个。
 - `cmd/naming_reconnect`：杀掉服务端 → `link lost`、`instances=0`、`failures=1` → 重启后 `generation 1 → 2`、`failures=0`、实例回到 2 个，并收到含两个实例的推送（注册与订阅都已重放）。
-- 158 个用例无需服务端，覆盖协议编解码、注册表去重、加权选择、推空保护。
+- 170 个用例无需服务端，覆盖协议编解码、注册表去重、服务列表分页与详情解析、加权选择、推空保护。
 - `scripts/e2e_recovery.sh`：两个独立进程 + 服务端重启。注册方日志只有 `generation 1 -> 2`（没有任何命名 API 调用），观察方日志在重启后从 `OBSERVED 0` 恢复为 `OBSERVED 1`。这是十一月评审失败项的回归测试。
 - `scripts/e2e_listener.sh`：回调监听 + 外部 `curl` 修改 + 服务端重启。重启前与重启后的两次修改都由回调收到，进程不重启。
 

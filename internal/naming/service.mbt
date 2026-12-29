@@ -182,6 +182,89 @@ pub async fn NamingService::get_all_instances(
 }
 
 ///|
+/// One page of service names in a group.
+///
+/// `group_name == ""` lists the default group (`DEFAULT_GROUP`) — the same
+/// default `ServiceKey::new` uses. The server matches the group exactly, so an
+/// empty group has to be normalised here; sending `""` verbatim would ask for a
+/// group that never exists and answer an empty page.
+///
+/// `page_no` is **1-based** and `page_size` is the page length. The returned
+/// `total_count` is the number of services in the whole group, so the caller
+/// can tell "last page" from "no such group" without guessing.
+///
+/// Listing is a stateless query: it does not touch registration or subscription
+/// state and has nothing to replay after a reconnect.
+pub async fn NamingService::list_services(
+  self : NamingService,
+  group_name : String,
+  page_no : Int32,
+  page_size : Int32,
+) -> @types.ServiceList raise @types.NacosError {
+  let group = if group_name == "" {
+    @types.default_group_name
+  } else {
+    group_name
+  }
+  let body = @protocol.service_list_body(
+    @transport.next_request_id(),
+    self.namespace_id,
+    group,
+    page_no,
+    page_size,
+  )
+  let payload = self.connection.request_payload(
+    "ServiceListRequest",
+    body,
+    self.request_timeout_ms,
+  )
+  let text = payload.json_text()
+  let meta = @protocol.parse_response_meta(text)
+  match meta.to_error() {
+    Some(err) => raise err
+    None => ()
+  }
+  @protocol.parse_service_list_response(text)
+}
+
+///|
+/// One service as the server describes it: its clusters and every instance,
+/// healthy or not.
+///
+/// Unlike `get_all_instances`, which returns only the hosts, this keeps the
+/// server's cluster label and the instance states so a caller can report "6 of
+/// 7 healthy in cluster A" without issuing a second query. `healthy_only` is
+/// deliberately false: a detail that hid unhealthy instances would make a
+/// failing node look like it never existed.
+///
+/// A service with nothing registered is a successful answer with zero
+/// instances, not an error.
+pub async fn NamingService::get_service_detail(
+  self : NamingService,
+  key : @types.ServiceKey,
+) -> @types.ServiceDetail raise @types.NacosError {
+  let resolved = self.resolve(key)
+  let body = @protocol.service_query_body(
+    @transport.next_request_id(),
+    resolved,
+    "",
+    false,
+  )
+  let payload = self.connection.request_payload(
+    "ServiceQueryRequest",
+    body,
+    self.request_timeout_ms,
+  )
+  let text = payload.json_text()
+  let meta = @protocol.parse_response_meta(text)
+  match meta.to_error() {
+    Some(err) => raise err
+    None => ()
+  }
+  @protocol.parse_service_detail_response(text, resolved)
+}
+
+///|
 /// Watch a service.
 ///
 /// Returns the instances the server has right now, which is how a subscriber

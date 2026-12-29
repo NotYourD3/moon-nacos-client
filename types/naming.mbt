@@ -214,3 +214,51 @@ pub(all) struct ServiceChange {
   /// instead of being told the service vanished.
   empty_push_ignored : Bool
 }
+
+///|
+/// One page of service names in a group.
+///
+/// `total_count` is how many services the server has in that group, *not* the
+/// size of this page: a group with 30 services answers a page of 10 with
+/// `total_count = 30` and `names.length() = 10`. Use it to decide whether a
+/// next page exists instead of inferring from `names`.
+///
+/// The server returns plain service names (the group prefix is stripped in the
+/// reply); the group is the one the caller listed.
+pub(all) struct ServiceList {
+  total_count : Int32
+  names : Array[String]
+}
+
+///|
+/// A service as the server describes it right now: the clusters its instances
+/// are in, and every instance — healthy or unhealthy, enabled or disabled.
+pub(all) struct ServiceDetail {
+  key : ServiceKey
+  /// Comma-separated cluster names reported by the server; `""` when no
+  /// instance belongs to a named cluster.
+  clusters : String
+  instances : Array[Instance]
+}
+
+///|
+/// How many instances the detail lists, in any state.
+pub fn ServiceDetail::instance_count(self : ServiceDetail) -> Int32 {
+  self.instances.length()
+}
+
+///|
+/// How many of the listed instances report `healthy = true`.
+///
+/// Counts the server's health verdict, not routability: a healthy but disabled
+/// or zero-weight instance is still counted. Use `Instance::is_selectable` on
+/// the instances for the routing question.
+pub fn ServiceDetail::healthy_count(self : ServiceDetail) -> Int32 {
+  let mut n = 0
+  for instance in self.instances {
+    if instance.healthy {
+      n += 1
+    }
+  }
+  n
+}

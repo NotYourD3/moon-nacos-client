@@ -60,6 +60,8 @@ pub struct NamingClient {
 pub async fn NamingClient::deregister_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
 pub async fn NamingClient::get_all_instances(Self, @types.ServiceKey) -> Array[@types.Instance] raise @types.NacosError
 pub async fn NamingClient::get_all_instances_in(Self, @types.ServiceKey, String, Bool) -> Array[@types.Instance] raise @types.NacosError
+pub async fn NamingClient::get_service_detail(Self, @types.ServiceKey) -> @types.ServiceDetail raise @types.NacosError
+pub async fn NamingClient::list_services(Self, String, Int32, Int32) -> @types.ServiceList raise @types.NacosError
 pub async fn NamingClient::next_instance_change(Self, Int32) -> @types.ServiceChange? raise @types.NacosError
 pub async fn NamingClient::register_instance(Self, @types.ServiceKey, @types.Instance) -> Bool raise @types.NacosError
 pub fn NamingClient::registration_count(Self) -> Int32
@@ -86,6 +88,10 @@ pub using @types {type NacosError}
 
 pub using @types {type ServiceChange}
 
+pub using @types {type ServiceDetail}
+
 pub using @types {type ServiceKey}
+
+pub using @types {type ServiceList}
 
 // Traits
