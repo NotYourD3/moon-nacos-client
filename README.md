@@ -271,7 +271,7 @@ moon test
 moon fmt --check
 ```
 
-CI runs exactly these four steps on Ubuntu and macOS for every push to `main`; the badge
+CI runs exactly these four steps on Ubuntu, macOS and Windows for every push to `main`; the badge
 at the top of this file reflects the latest run. Locally, 178 tests pass without a server.
 
 Server-side state is restored **on the reconnect itself**, not on the next application

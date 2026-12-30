@@ -54,6 +54,9 @@ Persistent instances (`ephemeral = false`) now work end to end.
   registrations/listeners again if a reconnect raced with an API call. Failed
   `add_listener` calls roll back the callback, `Absent` config reads clear stale snapshot
   entries, and callbacks are restored/replayed safely.
+- Windows: `internal/transport/win_link.c` carries `#pragma comment(lib, "ws2_32.lib")`
+  so test binaries that reference `close_fd` (from `moonbitlang/async` 0.22.5) link
+  without `LNK2019: __imp_closesocket`.
 
 ## 0.1.5 — 2026-12-27
 
