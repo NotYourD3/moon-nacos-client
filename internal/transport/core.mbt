@@ -97,7 +97,13 @@ priv struct Core {
 }
 
 ///|
+extern "C" fn ensure_winsock_link() = "moon_nacos_ensure_winsock_link"
+
+///|
 fn Core::new(options : @types.NacosOptions) -> Core {
+  // See win_link.c: keeps ws2_32 linked on Windows when only `close_fd` is
+  // referenced (upstream async 0.22.5 stub lacks the pragma).
+  ensure_winsock_link()
   {
     options,
     addr_index: Ref(0),
