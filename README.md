@@ -249,6 +249,7 @@ scripts/e2e_recovery.sh  # kills/restarts Nacos and checks the above pair
 scripts/e2e_listener.sh  # external edits + restart against a callback listener
 scripts/e2e_persistent.sh # persistent instance lifecycle across client and server death
 scripts/e2e_flap.sh      # three Nacos restarts while registration, listener and reads stay active
+scripts/e2e_auth.sh      # auth-enabled server with a 15s token TTL, requests past several expiries
 ```
 
 `metadata.type` on each payload names the request class, and the body is **JSON text**, not
@@ -317,6 +318,7 @@ the parked reader, so the enclosing task group waits for the server to hang up. 
 | Callback listener audit | External edit delivered to the callback; callback still fires after a Nacos restart | `bash scripts/e2e_listener.sh` |
 | Persistent instance audit | Provider killed and Nacos restarted — the instance stays registered; deregister removes it | `bash scripts/e2e_persistent.sh` |
 | Restart under traffic | Three Nacos restarts while a client keeps a registration, a config listener and a request loop; HTTP query confirms the instance is back in the server registry each time | `bash scripts/e2e_flap.sh` |
+| Token refresh | Auth-enabled Nacos with a 15 second token TTL; a client reads and queries for 40 seconds and receives a callback after the first expiry | `bash scripts/e2e_auth.sh` |
 | Service catalogue | Group total, 1-based paging, detail clusters / counts, empty service after deregistration — prints `RESULT: PASS` | `timeout 30 moon run cmd/catalog` |
 
 CI (`.github/workflows/check.yml`) runs `moon fmt --check`, `moon check --deny-warn` and

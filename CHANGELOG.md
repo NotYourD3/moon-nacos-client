@@ -33,6 +33,12 @@ Persistent instances (`ephemeral = false`) now work end to end.
 - `cmd/flap` + `scripts/e2e_flap.sh` — restart-under-traffic audit: a client keeps a
   registration, a config listener and a request loop alive across three Nacos restarts;
   the script verifies via HTTP that the instance is back in the server registry each time.
+- `cmd/auth_refresh` + `scripts/e2e_auth.sh` — token-refresh audit: an auth-enabled Nacos
+  with a 15 second token TTL; the client keeps reading config and querying naming for
+  40 seconds and a config change published after the first expiry must arrive as a
+  callback. Also documents the Nacos 2.4 embedded-auth setup needed for the audit
+  (`/v1/auth/users/admin` for the first admin, `nacos.core.auth.caching.enabled=false`
+  so the empty user cache does not reject valid accounts).
 
 ### Changed
 

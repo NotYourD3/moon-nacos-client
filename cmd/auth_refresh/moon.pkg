@@ -1,0 +1,11 @@
+// Token-refresh audit. Connects to an auth-enabled Nacos whose token lives only
+// 15 seconds and keeps issuing requests past several expirations.
+
+supported_targets = "native"
+
+import {
+  "NotYourD3/moon-nacos-client",
+  "moonbitlang/async",
+}
+
+pkgtype(kind: "executable")
