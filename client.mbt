@@ -189,6 +189,11 @@ async fn reconcile_loop(
 /// moves to the next on each reconnect, so a node that stays down is skipped
 /// rather than hammered.
 ///
+/// `namespace_id` selects the namespace for both services and configs. Leaving
+/// it empty uses Nacos' defaults: `public` for naming and `""` (the same public
+/// namespace) for config — the server spells the default differently in the two
+/// halves.
+///
 /// `username`/`password` are optional because Nacos commonly runs with auth
 /// disabled. When given, they are exchanged over the HTTP login endpoint for a
 /// token, and that token is attached to every gRPC request — including after a

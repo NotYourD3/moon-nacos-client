@@ -8,6 +8,8 @@ pub let default_group_name : String
 
 pub let default_http_port : Int32
 
+pub let default_naming_namespace : String
+
 pub let grpc_port_offset : Int32
 
 // Errors

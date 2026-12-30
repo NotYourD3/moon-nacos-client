@@ -47,6 +47,19 @@ pub struct NamingService {
 pub type ServiceChange = @types.ServiceChange
 
 ///|
+/// Resolve the namespace used on the wire. Naming defaults to `public`, unlike
+/// config where the public namespace is `""`; sending `""` here would put the
+/// service in a namespace the console, HTTP API and other Nacos clients never
+/// look at.
+fn resolve_namespace(namespace_id : String) -> String {
+  if namespace_id == "" {
+    @types.default_naming_namespace
+  } else {
+    namespace_id
+  }
+}
+
+///|
 pub fn NamingService::new(
   connection : @transport.Connection,
   namespace_id : String,
@@ -54,7 +67,7 @@ pub fn NamingService::new(
 ) -> NamingService {
   {
     connection,
-    namespace_id,
+    namespace_id: resolve_namespace(namespace_id),
     request_timeout_ms,
     registry: NamingRegistry::new(),
     views: Map([]),

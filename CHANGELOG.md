@@ -29,7 +29,10 @@ Persistent instances (`ephemeral = false`) now work end to end.
   instance (healthy or not) as `ServiceDetail`, with `instance_count()` /
   `healthy_count()` helpers. A service with nothing registered returns zero instances.
 - `cmd/catalog` — self-checking example for listing, paging and detail against a live
-  Nacos (prints `RESULT: PASS`); unit tests grew from 162 to 178.
+  Nacos (prints `RESULT: PASS`); unit tests grew from 162 to 179.
+- `cmd/flap` + `scripts/e2e_flap.sh` — restart-under-traffic audit: a client keeps a
+  registration, a config listener and a request loop alive across three Nacos restarts;
+  the script verifies via HTTP that the instance is back in the server registry each time.
 
 ### Changed
 
@@ -38,7 +41,7 @@ Persistent instances (`ephemeral = false`) now work end to end.
   but never replayed after a reconnect, matching the Java client's redo service.
   Replaying one would resurrect an instance removed while this client was offline.
 - `NacosClient`/`Instance` docs and README no longer list persistent instances as
-  unsupported. `moon test` now counts 178 tests.
+  unsupported. `moon test` now counts 179 tests.
 - CI matrix is Ubuntu + Windows: the hosted macOS arm64 pool repeatedly failed to
   acquire a runner, and `setup-moonbit` does not support the Intel macOS image.
 
@@ -69,6 +72,10 @@ Persistent instances (`ephemeral = false`) now work end to end.
 - `save_snapshot` prunes snapshot files whose entries are no longer in memory, so a
   deleted config cannot be resurrected by `load_snapshot`; unrelated JSON files in the
   directory are left untouched.
+- Naming now defaults to the server's `public` namespace when no namespace is
+  configured. Nacos spells the default namespace as `public` for naming and `""` for
+  config; sending `""` in naming requests registered services in a namespace invisible
+  to the console, the HTTP API and other Nacos clients.
 
 ## 0.1.5 — 2026-12-27
 

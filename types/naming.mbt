@@ -7,9 +7,11 @@
 // on the server, so they get separate types rather than one struct with two
 // spellings.
 //
-// `namespace` here is the same public/private partition as `tenant` above, and
-// `""` means the public namespace — which is also what the connection setup
-// sends when no namespace was configured.
+// `namespace` here is the same public/private partition as `tenant` above. The
+// server spells the public namespace differently in the two halves: naming
+// uses the literal `public`, while config uses `""`. A naming request that
+// sends `""` is stored under a namespace nobody else can see, so the naming
+// service resolves an empty namespace to `public` before building a request.
 
 ///|
 /// The group every service lands in when the caller does not say otherwise.
@@ -18,11 +20,16 @@
 pub let default_group_name : String = "DEFAULT_GROUP"
 
 ///|
+/// The namespace naming requests use when none is configured. Nacos naming
+/// defaults to `public`; config uses `""` for the same namespace.
+pub let default_naming_namespace : String = "public"
+
+///|
 /// Names one service.
 pub(all) struct ServiceKey {
   service_name : String
   group_name : String
-  /// Namespace id. `""` means the public namespace.
+  /// Namespace id. `""` means the configured namespace (or `public`).
   namespace_id : String
 }
 

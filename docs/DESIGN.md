@@ -487,7 +487,7 @@ generation 事件已被消费」的竞态。L3 的 generation 比对降级为兜
 
 - `cmd/discovery`：查询 1 个实例 → 另一连接注册后收到 2 个实例的推送 → 注销后收到 1 个实例的推送，独立查询同为 1 个。
 - `cmd/naming_reconnect`：杀掉服务端 → `link lost`、`instances=0`、`failures=1` → 重启后 `generation 1 → 2`、`failures=0`、实例回到 2 个，并收到含两个实例的推送（注册与订阅都已重放）。
-- 178 个用例无需服务端，覆盖协议编解码、注册表去重、服务列表分页与详情解析、加权选择、推空保护。
+- 179 个用例无需服务端，覆盖协议编解码、注册表去重、服务列表分页与详情解析、加权选择、推空保护。
 - `scripts/e2e_recovery.sh`：两个独立进程 + 服务端重启。注册方日志只有 `generation 1 -> 2`（没有任何命名 API 调用），观察方日志在重启后从 `OBSERVED 0` 恢复为 `OBSERVED 1`。这是十一月评审失败项的回归测试。
 - `scripts/e2e_listener.sh`：回调监听 + 外部 `curl` 修改 + 服务端重启。重启前与重启后的两次修改都由回调收到，进程不重启。
 
@@ -592,7 +592,9 @@ Nacos 推送配置变更后，**服务端在等一个 `ConfigChangeNotifyRespons
 按类定义去读顶层字段会得到空 key，每条推送都被丢掉，而且不报任何错。解析改从嵌套
 `serviceInfo` 取名字，顶层只作回退；`serviceInfo.name` 还可能是
 `groupName@@serviceName`（`getGroupedServiceName()`），两种都要认。namespace 两处都没有，
-由连接自身配置的 namespace 补齐——一条连接只属于一个 namespace。
+由连接自身配置的 namespace 补齐——一条连接只属于一个 namespace。缺省值是 `public`：
+Nacos 命名侧默认命名空间写作 `public`，配置侧写作 `""`；命名请求若原样发送 `""`，
+服务会落进控制台与 HTTP API 都看不到的命名空间。
 `NotifySubscriberResponse` 也必须回（§8.8 的规则），否则命名推送同样重投。
 
 ### 8.10 一条连接对每个服务只能注册一个实例（服务端模型）
@@ -666,7 +668,7 @@ socket 上的读泵本身。
 - **协议编解码测试**：字段级 golden 报文往返，逐字段对齐 `alibaba/nacos/api/.../naming/remote/{request,response}`。
 - **集成测试**：CI 不依赖外部 Nacos；真机示例需自备 2.4.3。`cmd/discovery` 跑命名闭环，`cmd/naming_reconnect` 跑断电重启。
 - **真机冒烟**：`cmd/smoke` 对着真实 Nacos 2.4.3 验证握手全链路（ServerCheck → bi-stream setup → unary → 推送流），输出走 stderr，配合 `timeout` 运行（原因见 §9.1）。
-- **CI**：`moon fmt --check`、`moon check`、`moon test`；矩阵 Linux + Windows（macOS runner 容量不足 / setup-moonbit 不支持 Intel Mac，见 workflow 注释）。当前 **178 个用例**全部通过。
+- **CI**：`moon fmt --check`、`moon check`、`moon test`；矩阵 Linux + Windows（macOS runner 容量不足 / setup-moonbit 不支持 Intel Mac，见 workflow 注释）。当前 **179 个用例**全部通过。
 
 ---
 

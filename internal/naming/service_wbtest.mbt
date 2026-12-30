@@ -52,3 +52,9 @@ test "a failed re-check with an already empty view stays empty" {
   assert_false(ignored)
   assert_eq(instances.length(), 0)
 }
+
+///|
+test "an empty naming namespace resolves to public" {
+  assert_eq(resolve_namespace(""), "public")
+  assert_eq(resolve_namespace("dev"), "dev")
+}
