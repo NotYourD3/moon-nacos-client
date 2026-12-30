@@ -12,12 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # All three platforms are covered: the SDK is developed on Windows and
-        # the CI installs the MoonBit toolchain through the community action,
-        # which handles Windows as well as the Unix hosts. The Intel macOS image
-        # is pinned because the arm64 `macos-latest` pool has repeatedly failed
-        # to acquire a runner within the 15-minute queue window.
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        # Linux and Windows are covered through the community action, which
+        # handles Windows as well as Unix hosts. macOS is not in the matrix:
+        # the hosted arm64 pool repeatedly failed to acquire a runner within 15
+        # minutes, and the Intel image is not supported by setup-moonbit
+        # (`unsupported platform: darwin x64`).
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout

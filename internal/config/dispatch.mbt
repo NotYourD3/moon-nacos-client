@@ -42,6 +42,7 @@ pub async fn ConfigService::add_listener(
 ) -> Unit raise @types.NacosError {
   let resolved = self.resolve(key)
   let previous = self.callbacks.find(resolved)
+  let had_subscription = self.listeners.contains(resolved)
   let _ = self.callbacks.add(resolved, listener)
   let subscribed : Result[Array[@types.ConfigKey], @types.NacosError] = Ok(
     self.subscribe(resolved),
@@ -70,7 +71,7 @@ pub async fn ConfigService::add_listener(
       // installation back: restore the previous callback (or drop the new one)
       // and drop a subscription that was added only for this listener.
       self.restore_callback(resolved, previous)
-      if previous is None {
+      if !had_subscription {
         let _ = self.unsubscribe(resolved) catch { _ => false }
       }
       raise err

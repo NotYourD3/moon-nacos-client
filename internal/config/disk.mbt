@@ -151,11 +151,25 @@ fn value_of_json(json : Json) -> @types.ConfigValue? {
 }
 
 ///|
+/// Whether a file body is a complete snapshot entry written by this module.
+/// Used when pruning stale files so unrelated JSON in the directory is never
+/// deleted.
+fn looks_like_snapshot(text : String) -> Bool {
+  let json = @json.parse(text) catch { _ => return false }
+  key_of_json(json) is Some(_) && value_of_json(json) is Some(_)
+}
+
+///|
 /// Write every remembered config to `dir`, one JSON file per entry.
 ///
 /// The directory is created if needed; existing files are overwritten. Returns
 /// the number of files written. Call this after a successful read — the moment
 /// you know the value is real — rather than on a timer.
+///
+/// Snapshot files left behind by entries that are no longer in memory (a config
+/// deleted on the server, or a snapshot invalidated by a local write) are
+/// removed, so a later `load` cannot resurrect a deleted value. Only files that
+/// parse as complete snapshot entries are considered for deletion.
 pub async fn ConfigSnapshot::save(
   self : ConfigSnapshot,
   dir : String,
@@ -165,8 +179,10 @@ pub async fn ConfigSnapshot::save(
       raise @types.NacosError::Snapshot("mkdir " + dir + ": " + err.to_string())
   }
   let mut written = 0
+  let written_names : Array[String] = []
   for entry in self.entries {
-    let path = dir + "/" + snapshot_filename(entry.key)
+    let name = snapshot_filename(entry.key)
+    let path = dir + "/" + name
     // A write that fails mid-way must not leave a truncated body behind to be
     // loaded as truth later, so the file is closed before the error surfaces.
     let file = @fs.create(path) catch {
@@ -189,10 +205,39 @@ pub async fn ConfigSnapshot::save(
       Ok(_) => {
         file.close()
         written += 1
+        written_names.push(name)
       }
       Err(err) => {
         file.close()
         raise err
+      }
+    }
+  }
+  let names = @fs.readdir(dir) catch {
+    err =>
+      raise @types.NacosError::Snapshot(
+        "readdir " + dir + ": " + err.to_string(),
+      )
+  }
+  for name in names {
+    if name.has_suffix(".json") && !written_names.contains(name) {
+      let path = dir + "/" + name
+      let file = @fs.open(path, mode=ReadOnly) catch { _ => continue }
+      let text = file.read_all() catch {
+        _ => {
+          file.close()
+          continue
+        }
+      }
+      file.close()
+      let ours = looks_like_snapshot(text.text()) catch { _ => false }
+      if ours {
+        @fs.remove(path) catch {
+          err =>
+            raise @types.NacosError::Snapshot(
+              "remove stale " + path + ": " + err.to_string(),
+            )
+        }
       }
     }
   }

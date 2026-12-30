@@ -122,9 +122,13 @@ pub async fn NamingService::register_instance(
   // Claim the generation only if the earlier state was fully replayed and the
   // link did not change while this registration was in flight. A registration
   // sent on a link that is already replaced would otherwise be recorded as
-  // synced even though the new server never heard of it.
+  // synced even though the new server never heard of it. The `else` also covers
+  // a concurrent restore that advanced the marker before this registration was
+  // remembered locally.
   if restored && self.connection.generation() == generation {
     self.synced_generation.val = generation
+  } else {
+    self.synced_generation.val = -1
   }
   true
 }
@@ -143,8 +147,16 @@ pub async fn NamingService::deregister_instance(
 ) -> Bool raise @types.NacosError {
   let _ = self.restore()
   let resolved = self.resolve(key)
+  let generation = self.connection.generation()
   self.send_instance(resolved, @protocol.DEREGISTER_INSTANCE, instance)
   let _ = self.registry.remove_registration(resolved, instance)
+  if self.connection.generation() != generation {
+    // A reconnect landed while the deregistration was in flight. The new link
+    // may have replayed the (still registered locally at that moment) instance
+    // before it was removed here, so remove it there as well. Idempotent on
+    // the server; an error propagates so the caller can retry.
+    self.send_instance(resolved, @protocol.DEREGISTER_INSTANCE, instance)
+  }
   true
 }
 
@@ -293,6 +305,8 @@ pub async fn NamingService::subscribe(
   self.views[view_key_of(resolved)] = instances
   if restored && self.connection.generation() == generation {
     self.synced_generation.val = generation
+  } else {
+    self.synced_generation.val = -1
   }
   instances
 }
@@ -308,9 +322,17 @@ pub async fn NamingService::unsubscribe(
     return true
   }
   let clusters = self.registry.clusters_of(resolved)
+  let generation = self.connection.generation()
   let _ = self.send_subscribe(resolved, clusters, false)
   let _ = self.registry.unsubscribe(resolved)
   let _ = self.views.remove(view_key_of(resolved))
+  if self.connection.generation() != generation {
+    // Best effort on the replacement link: a concurrent replay may have
+    // re-added this subscription before it was removed locally. A leftover
+    // server-side subscription only costs ignored pushes, so a failure here is
+    // not worth failing an unsubscribe that already succeeded.
+    let _ = self.send_subscribe(resolved, clusters, false) catch { _ => [] }
+  }
   true
 }
 

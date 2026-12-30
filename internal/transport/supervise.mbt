@@ -175,7 +175,7 @@ async fn heartbeat_loop(core : Core) -> Unit {
         // client's heartbeat must not keep presenting a credential that
         // expired hours ago.
         let headers : Result[Map[String, String], @types.NacosError] = Ok(
-          core.headers_for_request(),
+          core.headers_for_request(link.addr),
         ) catch {
           err => Err(err)
         }
@@ -344,7 +344,7 @@ async fn send_control(
   // Acknowledgements are requests too: the token can expire while the stream
   // stays open. Refresh best-effort; a failure here is equivalent to a write
   // failure and the link report will surface it.
-  let headers : Map[String, String] = core.headers_for_request() catch {
+  let headers : Map[String, String] = core.headers_for_request(link.addr) catch {
     _ => core.headers.val
   }
   let _ = link.stream.send(encode_request(type_name, body, headers)) catch {

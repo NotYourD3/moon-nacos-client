@@ -34,7 +34,7 @@ fn login_json(body : String) -> Json raise @types.NacosError {
   match parsed {
     Some(json) => json
     None => {
-      let detail = "login response is not JSON: " + body[:120].to_owned()
+      let detail = "login response is not JSON: " + shorten(body, 120)
       raise @types.NacosError::Auth(detail)
     }
   }
@@ -46,6 +46,16 @@ fn field(json : Json, key : String) -> Json? {
     fields.get(key)
   } else {
     None
+  }
+}
+
+///|
+/// Keep an error body short without slicing past the end of a small response.
+fn shorten(text : String, limit : Int32) -> String {
+  if text.length() <= limit {
+    text
+  } else {
+    text[:limit].to_owned() + "…"
   }
 }
 
@@ -128,14 +138,14 @@ pub async fn login(
       // view, and the body distinguishes them.
       if code == 403 {
         let detail = "login rejected (403), wrong credentials or auth disabled on the server: " +
-          text[:120].to_owned()
+          shorten(text, 120)
         raise @types.NacosError::Auth(detail)
       }
       if code != 200 {
         let detail = "login failed with HTTP " +
           code.to_string() +
           ": " +
-          text[:120].to_owned()
+          shorten(text, 120)
         raise @types.NacosError::Auth(detail)
       }
       parse_login_response(text)

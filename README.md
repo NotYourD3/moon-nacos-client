@@ -271,7 +271,7 @@ moon test
 moon fmt --check
 ```
 
-CI runs exactly these four steps on Ubuntu, macOS and Windows for every push to `main`; the badge
+CI runs exactly these four steps on Ubuntu and Windows for every push to `main`; the badge
 at the top of this file reflects the latest run. Locally, 178 tests pass without a server.
 
 Server-side state is restored **on the reconnect itself**, not on the next application
@@ -318,7 +318,7 @@ the parked reader, so the enclosing task group waits for the server to hang up. 
 | Service catalogue | Group total, 1-based paging, detail clusters / counts, empty service after deregistration — prints `RESULT: PASS` | `timeout 30 moon run cmd/catalog` |
 
 CI (`.github/workflows/check.yml`) runs `moon fmt --check`, `moon check --deny-warn` and
-`moon test` on Linux, macOS and Windows for every push. The manual `Recovery E2E` workflow
+`moon test` on Linux and Windows for every push. The manual `Recovery E2E` workflow
 downloads Nacos 2.4.3 and runs the two-process audit.
 
 ## Changelog

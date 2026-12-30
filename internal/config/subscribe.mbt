@@ -46,9 +46,14 @@ pub async fn ConfigService::subscribe(
   }
   // Claim the new generation only if the replay of older listeners succeeded
   // and the link did not change while this request was in flight. Otherwise
-  // leave the marker stale so the next call (or the recovery task) replays.
+  // force the marker stale: a concurrent restore may already have moved it to
+  // the new generation before this listener was registered locally, and
+  // leaving it there would tell `is_synced()` that a listener it never sent is
+  // live on the server.
   if restored && self.connection.generation() == generation {
     self.listened_generation.val = generation
+  } else {
+    self.listened_generation.val = -1
   }
   changed
 }
@@ -70,8 +75,17 @@ pub async fn ConfigService::unsubscribe(
   let items : Array[@protocol.ConfigListenItem] = [
     { key: resolved, md5: self.listeners.md5_of(resolved), },
   ]
+  let generation = self.connection.generation()
   let _ = self.send_listen(items, false)
-  self.listeners.unregister(resolved)
+  let removed = self.listeners.unregister(resolved)
+  if self.connection.generation() != generation {
+    // Best effort on the replacement link: a concurrent replay may have
+    // re-added this listener before it was removed locally. A leftover
+    // server-side listener only costs ignored pushes, so a failure here is not
+    // worth failing an unsubscribe that already succeeded.
+    let _ = self.send_listen(items, false) catch { _ => [] }
+  }
+  removed
 }
 
 ///|

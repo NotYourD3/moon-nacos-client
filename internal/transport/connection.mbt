@@ -169,11 +169,12 @@ async fn Core::refresh_headers(
 /// login. Checking on the request path is cheap and cannot drift from a timer.
 async fn Core::headers_for_request(
   self : Core,
+  addr : @types.ServerAddr,
 ) -> Map[String, String] raise @types.NacosError {
   match self.token_refresh_at.val {
     Some(refresh_at) =>
       if @async.now() >= refresh_at {
-        self.refresh_headers(self.current_addr())
+        self.refresh_headers(addr)
       }
     None => ()
   }
@@ -431,8 +432,10 @@ pub async fn Connection::request_payload(
 ) -> @protocol.Payload raise @types.NacosError {
   let link = self.core.await_link(timeout_ms)
   // May refresh the access token; that failure is this request's failure, and
-  // is clearer than sending a credential the server is about to reject.
-  let headers = self.core.headers_for_request()
+  // is clearer than sending a credential the server is about to reject. Use the
+  // address of the link actually in use: after a `ConnectResetRequest` redirect
+  // it can differ from `current_addr()`.
+  let headers = self.core.headers_for_request(link.addr)
   let result : Result[@protocol.Payload, @types.NacosError] = Ok(
     unary_call(link.channel, type_name, body, headers, timeout_ms),
   ) catch {

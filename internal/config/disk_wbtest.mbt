@@ -59,6 +59,16 @@ test "malformed bodies are rejected instead of yielding half a key" {
   assert_true(key_of_json(@json.parse("[]")) is None)
   assert_true(key_of_json(@json.parse("{\"data_id\":\"a\"}")) is None)
   assert_true(value_of_json(@json.parse("{\"content\":\"x\"}")) is None)
+  // Stale-file pruning only deletes bodies that are complete snapshot entries;
+  // another JSON file sharing the directory must be left alone.
+  let valid = entry_json(@types.ConfigKey::new("a"), {
+    content: "x",
+    md5: "m",
+    content_type: "text",
+  })
+  assert_true(looks_like_snapshot(valid))
+  assert_false(looks_like_snapshot("{\"other\":1}"))
+  assert_false(looks_like_snapshot("not json"))
 }
 
 ///|

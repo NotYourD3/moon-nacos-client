@@ -38,7 +38,9 @@ Persistent instances (`ephemeral = false`) now work end to end.
   but never replayed after a reconnect, matching the Java client's redo service.
   Replaying one would resurrect an instance removed while this client was offline.
 - `NacosClient`/`Instance` docs and README no longer list persistent instances as
-  unsupported. `moon test` now counts 162 tests.
+  unsupported. `moon test` now counts 178 tests.
+- CI matrix is Ubuntu + Windows: the hosted macOS arm64 pool repeatedly failed to
+  acquire a runner, and `setup-moonbit` does not support the Intel macOS image.
 
 ### Fixed
 
@@ -57,6 +59,16 @@ Persistent instances (`ephemeral = false`) now work end to end.
 - Windows: `internal/transport/win_link.c` carries `#pragma comment(lib, "ws2_32.lib")`
   so test binaries that reference `close_fd` (from `moonbitlang/async` 0.22.5) link
   without `LNK2019: __imp_closesocket`.
+- Token refresh now logs in against the link's actual server address, which matters
+  after a `ConnectResetRequest` redirect; previously it used the configured list entry.
+- `subscribe` / `register_instance` force the sync marker stale when a reconnect raced
+  with an in-flight call, so a concurrent replay cannot leave the new listener or
+  registration unsent while `is_synced()` reports true. `add_listener` only rolls back a
+  subscription it created, and deregister/unsubscribe retry on the replacement link to
+  clear state replayed during the race.
+- `save_snapshot` prunes snapshot files whose entries are no longer in memory, so a
+  deleted config cannot be resurrected by `load_snapshot`; unrelated JSON files in the
+  directory are left untouched.
 
 ## 0.1.5 — 2026-12-27
 

@@ -666,7 +666,7 @@ socket 上的读泵本身。
 - **协议编解码测试**：字段级 golden 报文往返，逐字段对齐 `alibaba/nacos/api/.../naming/remote/{request,response}`。
 - **集成测试**：CI 不依赖外部 Nacos；真机示例需自备 2.4.3。`cmd/discovery` 跑命名闭环，`cmd/naming_reconnect` 跑断电重启。
 - **真机冒烟**：`cmd/smoke` 对着真实 Nacos 2.4.3 验证握手全链路（ServerCheck → bi-stream setup → unary → 推送流），输出走 stderr，配合 `timeout` 运行（原因见 §9.1）。
-- **CI**：`moon fmt --check`、`moon check`、`moon test`；矩阵 Linux + macOS（Windows 工具链安装脚本拒绝 MINGW64，见 workflow 注释）。当前 **158 个用例**全部通过。
+- **CI**：`moon fmt --check`、`moon check`、`moon test`；矩阵 Linux + Windows（macOS runner 容量不足 / setup-moonbit 不支持 Intel Mac，见 workflow 注释）。当前 **178 个用例**全部通过。
 
 ---
 
