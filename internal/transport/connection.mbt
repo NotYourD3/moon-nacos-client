@@ -29,7 +29,7 @@ const BIDI_PATH : String = "/BiRequestStream/requestBiStream"
 /// Reported in `ConnectionSetupRequest.clientVersion`; shows up in the server's
 /// connection list, so it should identify this SDK rather than pretend to be the
 /// Java client.
-const CLIENT_VERSION : String = "moon-nacos-client/0.1.5"
+const CLIENT_VERSION : String = "moon-nacos-client/0.2.0"
 
 ///|
 /// How long the legacy handshake waits for the server to register the

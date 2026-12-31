@@ -8,7 +8,7 @@ A **MoonBit client SDK for [Nacos](https://nacos.io)** — lets a MoonBit servic
 existing Nacos deployment for dynamic configuration and service discovery. It speaks the
 official Nacos 2.x gRPC protocol over a long-lived connection; it is not another registry.
 
-Published as **`NotYourD3/moon-nacos-client@0.1.5`** on [mooncakes.io](https://mooncakes.io/docs/NotYourD3/moon-nacos-client).
+Published as **`NotYourD3/moon-nacos-client@0.2.0`** on [mooncakes.io](https://mooncakes.io/docs/NotYourD3/moon-nacos-client).
 
 ## Installation
 

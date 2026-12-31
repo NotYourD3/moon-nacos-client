@@ -1,10 +1,11 @@
 # Changelog
 
 All notable changes to this project are documented here. Versions follow the
-`0.y.z` scheme used on mooncakes.io; `0.1.3` is the December 2026 maintenance
-release.
+`0.y.z` scheme used on mooncakes.io; `0.1.3` was the December 2026 maintenance
+release, and `0.2.0` adds persistent instances, service catalogue queries and the
+reconnect/auth fixes listed below.
 
-## Unreleased
+## 0.2.0 — 2026-12-31
 
 Persistent instances (`ephemeral = false`) now work end to end.
 
